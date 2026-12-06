@@ -57,6 +57,8 @@ export default function Behavior() {
     setRows((data as Row[]) ?? []);
   }
   useEffect(() => { load(); }, []);
+  // after a check, a send or a delete: the menu's waiting count and the bell catch up (AdminLayout)
+  const changed = async () => { await load(); window.dispatchEvent(new Event("falah:menu-counts")); };
 
   const waiting = rows.filter((r) => !r.approved_at).length;
   const months = useMemo(() => Array.from(new Set(rows.map((r) => monthKey(r.occurred_at)))).sort().reverse(), [rows]);
@@ -131,8 +133,8 @@ export default function Behavior() {
         </div>
       </section>
 
-      {open && <Drawer key={open.id} row={open} canEdit={canEdit} onClose={() => setOpen(null)} onChanged={load} />}
-      {adding && <AddDialog onClose={() => { setAdding(false); load(); }} onSaved={async (id) => { setAdding(false); await load(); setOpen(id); }} />}
+      {open && <Drawer key={open.id} row={open} canEdit={canEdit} onClose={() => setOpen(null)} onChanged={changed} />}
+      {adding && <AddDialog onClose={() => { setAdding(false); changed(); }} onSaved={async (id) => { setAdding(false); await changed(); setOpen(id); }} />}
     </div>
   );
 }
@@ -198,7 +200,7 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
         {waiting && (
           <div className="mt-3 rounded-lg border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
             {canEdit
-              ? <><b>Waiting for your check.</b> The parents have not been told. Change anything you need, then press <b>Send to parents</b>.</>
+              ? <><b>Waiting for your check.</b> The parents have not been told. Change anything you need, then press <b>{row.parents_linked ? "Send to parents" : "Mark as checked"}</b>.</>
               : <><b>Waiting for the Principal's check.</b> The parents have not been told yet.</>}
           </div>
         )}
@@ -222,7 +224,7 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
             </div>
             {row.nth && kind === row.kind && <p className="text-xs text-gray-500">{ordinal(row.nth)} {kindLabel(row.kind).toLowerCase()} this school year</p>}
             <div>
-              <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">{waiting ? "What the parents will read" : "What the parents read"} <span className="font-semibold normal-case tracking-normal">(the teacher's words; change them if needed)</span></p>
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">{waiting ? "What the parents will read" : "What the parents read"} <span className="font-semibold normal-case tracking-normal">(as sent; change them if needed)</span></p>
               <textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={4} maxLength={2000} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
             </div>
             <div className="flex items-center gap-2">
@@ -270,7 +272,9 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
             <button onClick={send} disabled={busy} className="w-full rounded-xl bg-green-600 py-3 text-base font-semibold text-white disabled:opacity-50">
               {busy ? "Sending…" : row.parents_linked ? `Send to parents (${row.parents_linked})` : "Mark as checked (no parent login)"}
             </button>
-            <p className="text-center text-[11px] text-gray-500">They get a phone alert and an e-mail, signed by you as Principal, and see it in Progress → Behavior.</p>
+            <p className="text-center text-[11px] text-gray-500">{row.parents_linked
+              ? "They get a phone alert and an e-mail, signed by you as Principal, and see it in Progress → Behavior."
+              : "No parent login is linked to this child, so the portal cannot tell the family. Tell them yourself; this only marks the report as checked."}</p>
           </div>
         )}
         {canEdit && (

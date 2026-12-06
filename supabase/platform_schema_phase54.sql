@@ -1,7 +1,7 @@
 -- ================================================================
 -- FALAH ACADEMY PLATFORM — Phase 54 (President 2026-12-06): Behavior reports
 --
--- Student Behavior and Discipline Policy v11 (in effect Mon Dec 7, 2026). Simplified design
+-- Student Behavior and Discipline Policy v13 (in effect Mon Dec 7, 2026; the step tables are the same since v11). Simplified design
 -- the President chose on 2026-12-06 (docs/design/behavior/simple in the hub):
 --   * A teacher taps ⚑ next to a child in the teacher app, picks one of four (bad words,
 --     hitting, scaring others with words, something else), writes a sentence and presses Send.
@@ -110,7 +110,7 @@ begin
     if p_nth <= 6 then return 'The parent is called right away; the child is sent home that day and suspended for 1 more school day.'; end if;
     return case when young then 'Sent home that day, suspended for 1 more school day, and a meeting with the parents about the child''s place.'
                 else 'The parent is called right away and the child is suspended for up to 3 school days.' end;
-  else  -- scaring others with words (no weapon)
+  else  -- scaring others with words
     if young then
       if p_nth <= 2 then return 'A warning and a time-out.'; end if;
       if p_nth <= 4 then return 'The parent is called and the child is sent home.'; end if;

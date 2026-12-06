@@ -266,11 +266,23 @@ export default function ParentHome() {
       return;
     }
     track("open_notification", n.title.slice(0, 40));
+    if (behaviorLink(n)) { nav(behaviorLink(n)!); window.scrollTo(0, 0); return; }   // Progress → Behavior, that notice
     if (isFeeNotif(n)) { goTab("fees"); return; }   // "Payment received" and other fee notices
     goTab("home");
     window.setTimeout(() => document.getElementById("feed")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
   }
-  function isFeeNotif(n: Notif) { return /payment|tuition|fees?/i.test(n.title); }
+  function isFeeNotif(n: Notif) { return /payment|tuition|\bfees?\b/i.test(n.title); }
+  // A behavior notice (phase 54) links to /parent/progress?b=<id>: the bell, the Feed and the phone
+  // alert all land on Progress with that notice highlighted, on the right child (effect below).
+  function behaviorLink(n: Notif) { return n.link_path && /^\/parent\/progress\?b=\d+$/.test(n.link_path) ? n.link_path : null; }
+  const behaviorId = tab === "progress" ? Number(new URLSearchParams(loc.search).get("b")) || null : null;
+  useEffect(() => {
+    if (!behaviorId || !children.length) return;
+    supabase.from("behavior_reports").select("student_id").eq("id", behaviorId).maybeSingle().then(({ data }) => {
+      const c = data && children.find((x) => x.student_id === (data as { student_id: string }).student_id);
+      if (c) setActive((prev) => (prev?.student_id === c.student_id ? prev : c));
+    });
+  }, [behaviorId, children]);
 
   // Statement for this child's school year: a print-ready window (Save as PDF from the print dialog)
   function printStatement() {
@@ -732,6 +744,7 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
             <span className="ml-auto text-xs text-gray-400">{new Date(n.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
           </div>
           <p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">{n.message}</p>
+          {behaviorLink(n) && <button type="button" onClick={() => openNotif(n)} className="mt-1 text-sm font-semibold text-royal">See it in Progress →</button>}
         </div>
       ),
     })),

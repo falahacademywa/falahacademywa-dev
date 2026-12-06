@@ -74,6 +74,7 @@ function readLast(): "full" | "icons" { try { return localStorage.getItem(MODE_K
 const COUNT_HINT: Record<string, string> = {
   "/admin/tasks": "red tasks (due within 7 days or overdue), orange tasks (due within 3 weeks)",
   "/admin/fees": "families paid this month, families unpaid this month",
+  "/admin/behavior": "behavior reports waiting for your check (the parents are not told yet)",
 };
 // Colour per number for the two-part items; single counts use the menu's own text colour.
 const COUNT_COLORS: Record<string, string[]> = {
@@ -156,11 +157,17 @@ export default function AdminLayout() {
 
   useEffect(() => {
     if (configMissing || !profile) return;
-    supabase.from("notifications")
+    const loadBell = () => supabase.from("notifications")
       .select("id, title, message, priority, is_read, link_path, created_at")
       .eq("recipient_id", profile.id)
       .order("created_at", { ascending: false }).limit(30)
       .then(({ data }) => setNotifs((data as Notif[]) ?? []));
+    loadBell();
+    // a page that changes what is waiting (Behavior: Send to parents, Delete) asks for fresh counts:
+    // the menu badges and the bell (the server clears the "To check" alerts for every admin)
+    const refresh = () => { loadBell(); loadMenuCounts((m) => can(m)).then(setCounts); };
+    window.addEventListener("falah:menu-counts", refresh);
+    return () => window.removeEventListener("falah:menu-counts", refresh);
   }, [profile?.id]);
   // phase 46: live — a new alert appears in the bell and the menu counts refresh without reloading
   useLiveNotifications<Notif>(configMissing ? undefined : profile?.id, (n) => {

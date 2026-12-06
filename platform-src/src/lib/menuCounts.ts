@@ -91,6 +91,10 @@ export async function loadMenuCounts(can: (module: string) => boolean): Promise<
       out["/admin/attendance"] = [[...byGrade.values()].filter((m) => !m).length];
     })());
 
+  // behavior reports waiting for the Principal's check before the parents are told (phase 54)
+  if (can("behavior"))
+    jobs.push(count("behavior_reports", (q) => q.is("approved_at", null).is("deleted_at", null)).then((n) => { out["/admin/behavior"] = [n]; }).catch(() => {}));
+
   if (can("academics"))
     jobs.push(count("class_updates", (q) => q.gt("created_at", seenUpdatesAt())).then((n) => { out["/admin/updates"] = [n]; }));
 
