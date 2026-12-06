@@ -1,16 +1,18 @@
 // Report behavior (phase 54, President 2026-12-06): one child, one of four buttons, a sentence, Send.
-// Used by the teacher app (⚑ on Today) and by Admin → Behavior. Sending tells the parents (in-app,
-// phone alert, e-mail) and the Principal and office at once; the database works out the count and the
-// policy step, which come back for the "Sent" screen.
+// Used by the teacher app (⚑ on Today) and by Admin → Behavior. Sending records the time and tells the
+// Principal and the office at once; the parents are told only after the Principal or an admin checks it
+// (Admin → Behavior → Send to parents). The database works out the count and the policy step, which
+// come back for the "Sent" screen. From the office (office = true) the form saves and hands the new
+// report to onSaved, which opens it for the check.
 import { useState } from "react";
 import { supabase } from "../lib/supabase";
-import { KINDS, ordinal, type BehaviorKind } from "../lib/behavior";
+import { KINDS, ordinal, timeShort, type BehaviorKind } from "../lib/behavior";
 import SecureImg from "./SecureImg";
 
 export interface BehaviorChild { id: string; first_name: string; last_name: string; grade_name: string | null; photo?: string | null }
-interface Result { id: number; kind: BehaviorKind; nth: number | null; policy_step: string | null; first_name: string; parents_told: number; staff_told: number }
+interface Result { id: number; kind: BehaviorKind; nth: number | null; policy_step: string | null; first_name: string; occurred_at: string; parents_linked: number; staff_told: number }
 
-export default function BehaviorForm({ child, onDone, office = false }: { child: BehaviorChild; onDone: () => void; office?: boolean }) {
+export default function BehaviorForm({ child, onDone, office = false, onSaved }: { child: BehaviorChild; onDone: () => void; office?: boolean; onSaved?: (id: number) => void }) {
   const [kind, setKind] = useState<BehaviorKind | null>(null);
   const [details, setDetails] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,6 +26,7 @@ export default function BehaviorForm({ child, onDone, office = false }: { child:
     const { data, error } = await supabase.rpc("behavior_report", { p_student: child.id, p_kind: kind, p_details: details.trim() });
     setBusy(false);
     if (error) return setErr(error.message);
+    if (office && onSaved) return onSaved((data as Result).id);
     setRes(data as Result);
   }
 
@@ -37,10 +40,9 @@ export default function BehaviorForm({ child, onDone, office = false }: { child:
       <div>
         <div className="my-4 text-center">
           <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-3xl font-extrabold text-green-700">✓</div>
-          <h2 className="mt-2 font-display text-2xl font-semibold text-navy">Sent</h2>
-          <p className="text-sm text-gray-500">
-            {res.parents_told ? "The parents, the Principal and the office have been told." : "The Principal and the office have been told. No parent login is linked to this child yet."}
-          </p>
+          <h2 className="mt-2 font-display text-2xl font-semibold text-navy">Sent to the Principal</h2>
+          <p className="text-sm text-gray-500">Recorded at {timeShort(res.occurred_at)}. The Principal and the office have it now.</p>
+          <p className="mt-1 text-sm font-semibold text-gray-700">The parents are told after the Principal checks it.</p>
         </div>
         <div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
           {avatar}
@@ -93,13 +95,16 @@ export default function BehaviorForm({ child, onDone, office = false }: { child:
         <textarea value={details} onChange={(e) => { setDetails(e.target.value); setErr(null); }} rows={3} maxLength={2000}
           placeholder="What you saw and heard"
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-        <p className="mt-1 text-[11px] text-gray-500">Parents will read this. Facts only, no other child's name.</p>
+        <p className="mt-1 text-[11px] text-gray-500">The Principal checks it, then the parents read it. Facts only, no other child's name.</p>
       </div>
       {err && <div className="mb-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{err}</div>}
-      <button onClick={send} disabled={busy} className="w-full rounded-xl bg-red-600 py-3 text-base font-semibold text-white disabled:opacity-50">
-        {busy ? "Sending…" : "Send"}
+      <button onClick={send} disabled={busy} className={`w-full rounded-xl py-3 text-base font-semibold text-white disabled:opacity-50 ${office ? "bg-navy" : "bg-red-600"}`}>
+        {busy ? (office ? "Saving…" : "Sending…") : office ? "Next: check and send to parents" : "Send"}
       </button>
-      <p className="mt-1.5 text-center text-[11px] text-gray-500">Parents, the Principal and the office are told right away.</p>
+      <p className="mt-1.5 text-center text-[11px] text-gray-500">
+        {office ? "The time is recorded now. Nothing goes to the parents until you press Send to parents on the next screen."
+          : "Goes to the Principal now, with the time. Parents are told after the Principal checks it."}
+      </p>
     </div>
   );
 }
