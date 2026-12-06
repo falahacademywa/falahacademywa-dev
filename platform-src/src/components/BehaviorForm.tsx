@@ -1,0 +1,105 @@
+// Report behavior (phase 54, President 2026-12-06): one child, one of four buttons, a sentence, Send.
+// Used by the teacher app (⚑ on Today) and by Admin → Behavior. Sending tells the parents (in-app,
+// phone alert, e-mail) and the Principal and office at once; the database works out the count and the
+// policy step, which come back for the "Sent" screen.
+import { useState } from "react";
+import { supabase } from "../lib/supabase";
+import { KINDS, ordinal, type BehaviorKind } from "../lib/behavior";
+import SecureImg from "./SecureImg";
+
+export interface BehaviorChild { id: string; first_name: string; last_name: string; grade_name: string | null; photo?: string | null }
+interface Result { id: number; kind: BehaviorKind; nth: number | null; policy_step: string | null; first_name: string; parents_told: number; staff_told: number }
+
+export default function BehaviorForm({ child, onDone, office = false }: { child: BehaviorChild; onDone: () => void; office?: boolean }) {
+  const [kind, setKind] = useState<BehaviorKind | null>(null);
+  const [details, setDetails] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [res, setRes] = useState<Result | null>(null);
+
+  async function send() {
+    if (!kind) return setErr("Choose what happened.");
+    if (!details.trim()) return setErr("Write a few words about what happened.");
+    setBusy(true); setErr(null);
+    const { data, error } = await supabase.rpc("behavior_report", { p_student: child.id, p_kind: kind, p_details: details.trim() });
+    setBusy(false);
+    if (error) return setErr(error.message);
+    setRes(data as Result);
+  }
+
+  const avatar = child.photo
+    ? <SecureImg src={child.photo} alt="" className="h-10 w-10 rounded-full object-cover" />
+    : <div className="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-navy/10 text-sm font-bold text-navy">{child.first_name[0]}{child.last_name[0]}</div>;
+
+  if (res) {
+    const counted = res.nth != null;
+    return (
+      <div>
+        <div className="my-4 text-center">
+          <div className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-3xl font-extrabold text-green-700">✓</div>
+          <h2 className="mt-2 font-display text-2xl font-semibold text-navy">Sent</h2>
+          <p className="text-sm text-gray-500">
+            {res.parents_told ? "The parents, the Principal and the office have been told." : "The Principal and the office have been told. No parent login is linked to this child yet."}
+          </p>
+        </div>
+        <div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+          {avatar}
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold text-navy">{child.first_name} {child.last_name}</div>
+            <div className="text-xs text-gray-500">{KINDS.find((k) => k.key === res.kind)?.icon} {KINDS.find((k) => k.key === res.kind)?.label}</div>
+          </div>
+          {counted && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">{ordinal(res.nth!)} this year</span>}
+        </div>
+        {res.policy_step && (
+          <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <b>The policy says:</b> {res.policy_step}
+          </div>
+        )}
+        {!office && (
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+            {res.kind !== "other"
+              ? <><b>What you do now:</b> take {child.first_name} to the Principal or the office. Only the Principal can send a child home.</>
+              : <><b>What you do now:</b> if it is serious or keeps happening, take {child.first_name} to the office. The Principal and the office have your report.</>}
+          </div>
+        )}
+        <button onClick={onDone} className="mt-4 w-full rounded-xl bg-navy py-3 font-semibold text-white">Done</button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="mb-3 flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+        {avatar}
+        <div className="min-w-0 flex-1">
+          <div className="truncate font-semibold text-navy">{child.first_name} {child.last_name}</div>
+          <div className="text-xs text-gray-500">{child.grade_name}</div>
+        </div>
+      </div>
+      <div className="mb-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-gray-400">What happened?</p>
+        <div className="grid grid-cols-2 gap-2">
+          {KINDS.map((k) => (
+            <button key={k.key} type="button" onClick={() => { setKind(k.key); setErr(null); }}
+              className={`rounded-xl border-2 px-2 py-3 text-center text-sm font-semibold leading-tight text-navy ${kind === k.key ? "border-navy bg-[#eef2fb] ring-2 ring-navy ring-inset" : "border-gray-200 bg-white"}`}>
+              <span className="mb-1 block text-2xl">{k.icon}</span>{k.label}
+              {k.sub && <span className="mt-0.5 block text-[11px] font-medium text-gray-500">{k.sub}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mb-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-gray-400">In a few words</p>
+        <textarea value={details} onChange={(e) => { setDetails(e.target.value); setErr(null); }} rows={3} maxLength={2000}
+          placeholder="What you saw and heard"
+          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+        <p className="mt-1 text-[11px] text-gray-500">Parents will read this. Facts only, no other child's name.</p>
+      </div>
+      {err && <div className="mb-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{err}</div>}
+      <button onClick={send} disabled={busy} className="w-full rounded-xl bg-red-600 py-3 text-base font-semibold text-white disabled:opacity-50">
+        {busy ? "Sending…" : "Send"}
+      </button>
+      <p className="mt-1.5 text-center text-[11px] text-gray-500">Parents, the Principal and the office are told right away.</p>
+    </div>
+  );
+}

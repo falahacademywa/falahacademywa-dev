@@ -28,6 +28,7 @@ import TeacherRequests from "./pages/admin/TeacherRequests";
 import SocialPosts from "./pages/admin/SocialPosts";
 import Volunteers from "./pages/admin/Volunteers";
 import Donors from "./pages/admin/Donors";
+import Behavior from "./pages/admin/Behavior";
 import Attendance from "./pages/admin/Attendance";
 import MeetingsAdmin from "./pages/admin/Meetings";
 import ReportAttendance from "./pages/admin/ReportAttendance";
@@ -46,6 +47,7 @@ import TeacherUpdate from "./pages/teacher/Update";
 import TeacherProgress from "./pages/teacher/Progress";
 import TeacherMe from "./pages/teacher/Me";
 import TeacherRequestsTab from "./pages/teacher/Requests";
+import TeacherBehavior from "./pages/teacher/Behavior";
 
 // a crash on one page shows a Reload card instead of a blank screen; a new route starts clean
 function PageGuard({ children }: { children: ReactNode }) {
@@ -93,6 +95,7 @@ export default function App() {
             <Route path="donors" element={<Donors />} />
             <Route path="donors/:id" element={<Donors />} />
             <Route path="attendance" element={<Attendance />} />
+            <Route path="behavior" element={<Behavior />} />
             <Route path="parents" element={<Parents />} />
             <Route path="parents/:id" element={<ParentProfile />} />
             <Route path="teachers" element={<Teachers />} />
@@ -122,6 +125,7 @@ export default function App() {
           <Route path="/teacher" element={<RequireRole roles={["teacher"]}><TeacherLayout /></RequireRole>}>
             <Route index element={<TeacherToday />} />
             <Route path="students/:id" element={<TeacherStudent />} />
+            <Route path="behavior/:id" element={<TeacherBehavior />} />
             <Route path="update" element={<TeacherUpdate />} />
             <Route path="progress" element={<TeacherProgress />} />
             <Route path="meetings" element={<TeacherMeetings />} />

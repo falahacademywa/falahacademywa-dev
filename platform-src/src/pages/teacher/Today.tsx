@@ -80,7 +80,7 @@ export default function Today() {
 
       <div className="space-y-2">
         {rows.map((r) => (
-          <div key={r.enrollment_id} className="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+          <div key={r.enrollment_id} className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:gap-3">
             <Link to={`/teacher/students/${r.student_id}`}>
               {r.profile_photo_url ? <SecureImg src={r.profile_photo_url} alt="" className="h-10 w-10 rounded-full object-cover" />
                 : <div className="flex h-10 w-10 items-center justify-center rounded-full bg-navy/10 text-sm font-bold text-navy">{r.first_name[0]}{r.last_name[0]}</div>}
@@ -96,6 +96,9 @@ export default function Today() {
                   aria-label={s}>{s[0].toUpperCase()}</button>
               ))}
             </div>
+            {/* ⚑ Report behavior (phase 54) */}
+            <Link to={`/teacher/behavior/${r.student_id}`} aria-label={`Report behavior for ${r.first_name}`} title="Report behavior"
+              className="flex h-10 w-10 flex-none items-center justify-center rounded-lg border-2 border-amber-400 bg-amber-50 text-base text-amber-700">⚑</Link>
           </div>
         ))}
         {!loading && !rows.length && !error && (

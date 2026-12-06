@@ -5,7 +5,7 @@ import {
   type LucideIcon, LayoutDashboard, FileText, GraduationCap, School, ClipboardCheck, Wallet, Notebook, BookOpen,
   Users, UserRound, Presentation, Briefcase, IdCard, ClipboardList, HandHeart, Rocket, Images, Inbox, Megaphone,
   Share2, CalendarDays, MessageSquare, BarChart3, Banknote, Activity, ListChecks, Settings, ChevronDown, ChevronRight, HandCoins,
-  PanelLeftClose, PanelLeftOpen, ChevronsLeft, Menu, LogOut, ArrowLeftRight,
+  PanelLeftClose, PanelLeftOpen, ChevronsLeft, Menu, LogOut, ArrowLeftRight, Flag,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { supabase, configMissing } from "../lib/supabase";
@@ -28,6 +28,7 @@ const nav: Entry[] = [
   { group: "students", label: "Students & Classes", icon: GraduationCap, items: [
     { to: "/admin/students", label: "Students", module: "students", icon: School },
     { to: "/admin/attendance", label: "Attendance", module: "students", icon: ClipboardCheck },
+    { to: "/admin/behavior", label: "Behavior", module: "behavior", icon: Flag },
     { to: "/admin/fees", label: "Fees", module: "fees", icon: Wallet },
     { to: "/admin/updates", label: "Class Updates", module: "academics", icon: Notebook },
     { to: "/admin/assignments", label: "Assignments", module: "academics", icon: BookOpen },

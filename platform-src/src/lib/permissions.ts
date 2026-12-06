@@ -10,6 +10,7 @@ export interface Module { key: string; label: string; paths: string[]; note?: st
 
 export const MODULES: Module[] = [
   { key: "students",      label: "Students",                  paths: ["/admin/students", "/admin/attendance"], note: "profiles, guardians, documents, attendance calendar" },
+  { key: "behavior",      label: "Behavior",                  paths: ["/admin/behavior"], note: "behavior reports from teachers and staff (phase 54); staff with this module get every new report by phone alert and e-mail; edit = report, fill in what the school did, edit and delete" },
   { key: "health",        label: "Health & consent forms",    paths: [],                   note: "allergy, medical and photo-consent forms on the student profile" },
   { key: "admissions",    label: "Admissions",                paths: ["/admin/admissions"], note: "applications, Accept → Enroll, decline" },
   { key: "volunteers",    label: "Volunteers",                paths: ["/admin/volunteers"], note: "website volunteer applications, screening checks, approve" },

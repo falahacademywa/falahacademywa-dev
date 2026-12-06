@@ -14,6 +14,7 @@ import ParentFeed, { type FeedItem } from "../../components/ParentFeed";
 import { useLiveNotifications, prependUnique } from "../../lib/liveNotifications";
 import SecureImg, { SecureLink } from "../../components/SecureImg";
 import ProgressCard from "../../components/ProgressCard";
+import BehaviorCard from "../../components/BehaviorCard";
 import { InstallHint } from "../../components/InstallApp";
 
 interface Child {
@@ -24,7 +25,7 @@ interface Child {
     last_name: string;
     profile_photo_url: string | null;
     photo_pending_url: string | null;
-    enrollments: { id: string; grade_name: string; school_year: string; status: string }[];
+    enrollments: { id: string; grade_name: string; school_year: string; school_year_id: number; status: string }[];
   };
 }
 interface AttRow { date: string; status: "present" | "late" | "absent" }
@@ -202,7 +203,7 @@ export default function ParentHome() {
       const today = todayStr();
       const [{ data: kids }, { data: evs }, { data: as }] = await Promise.all([
         supabase.from("parent_students")
-          .select("student_id, students ( id, first_name, last_name, profile_photo_url, photo_pending_url, enrollments ( id, grade_name, school_year, status ) )")
+          .select("student_id, students ( id, first_name, last_name, profile_photo_url, photo_pending_url, enrollments ( id, grade_name, school_year, school_year_id, status ) )")
           .order("student_id"),
         supabase.from("calendar_events").select("id, title, event_type, start_date, end_date, location, rsvp_enabled")
           .gte("start_date", today).order("start_date").limit(6),
@@ -939,6 +940,9 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
               </>
             )}
         </section>
+
+        {/* Behavior notices (phase 54): counts this school year and each notice; the phone alert links here */}
+        {active && <BehaviorCard studentId={active.student_id} firstName={active.students.first_name} yearId={activeEnrollment?.school_year_id} />}
 
         {/* Teachers' notes (President 2026-11-26): Qur'an and the latest note per subject. No Red Comet pages for parents. */}
         {active && (
