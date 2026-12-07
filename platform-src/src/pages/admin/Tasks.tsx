@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { openLater } from "../../lib/openFile";
 import { useSearchParams } from "react-router-dom";
 import { supabase, configMissing } from "../../lib/supabase";
-import { type Task, type TaskNote, type Repeat, urgency, PRIORITIES, REPEATS, STATUSES, repeatLabel } from "../../lib/tasks";
+import { type Task, type TaskNote, type Repeat, urgency, PRIORITIES, REPEATS, STATUSES, repeatLabel, taskSnippet } from "../../lib/tasks";
 import { useAuth } from "../../lib/auth";
 import { todayStr } from "../../lib/dates";
 import { usDate } from "../../lib/format";
@@ -20,6 +20,8 @@ const CATEGORIES = ["Executive Office", "Academics", "Students & Families", "HR"
 // 2026-11-22): every task has one permanent number from the moment it is created; admins edit
 // everything, staff move the status of their tasks and close them; every task carries comments
 // and a change history; a task can repeat (the next one appears when this one is closed).
+// Since phase 55 (President 2026-12-07) a task can wait on other tasks: it shows 🔵 until they
+// are all done, then the database tells the admins (and its staff login) that it can go ahead.
 // The office records (TODO.md) stay in step through the hourly sync, in both directions.
 
 type SortKey = "urgency" | "code" | "category" | "task" | "assigned_to" | "due" | "status";
@@ -85,6 +87,7 @@ export default function Tasks() {
   const [nDate, setNDate] = useState("");
   const [nRepeat, setNRepeat] = useState<"" | Repeat>("");
   const [nNotes, setNNotes] = useState("");
+  const [nWaits, setNWaits] = useState<string[]>([]);
   const [nFiles, setNFiles] = useState<File[]>([]);
   const [nBusy, setNBusy] = useState(false);
   const [nMsg, setNMsg] = useState<string | null>(null);
@@ -171,10 +174,10 @@ export default function Tasks() {
       const { error: e3 } = await supabase.from("admin_tasks").insert({
         code, task_no: no, is_done: false, category, task: text, assigned_to: who, assigned_user,
         due_text, due_date, status, done_on: null, source: nRepeat ? "recurring" : "portal", repeat_every: nRepeat || null,
-        notes: nNotes.trim() || null, created_by: session?.user.id ?? null, attachments,
+        notes: nNotes.trim() || null, created_by: session?.user.id ?? null, attachments, waits_on: nWaits,
       });
       if (e3) throw new Error(e3.message);
-      setNewOpen(false); setNText(""); setNNotes(""); setNFiles([]); setNPrio("week"); setNDate(""); setNRepeat("");
+      setNewOpen(false); setNText(""); setNNotes(""); setNWaits([]); setNFiles([]); setNPrio("week"); setNDate(""); setNRepeat("");
       setNWho(isStaff && profile ? `u:${profile.id}` : ASSIGNEES[0]);
       setOpenCode(code);
       load();
@@ -214,6 +217,21 @@ export default function Tasks() {
   }, [rows.length, categories, assignees, statuses, catF, whoF, statF]);
   const anyFilter = Boolean(filter || catF || whoF || statF);
   const clearAll = () => { setFilter(""); setCatF(""); setWhoF(""); setStatF(""); };
+  // a task number inside an open task ("Waits on #170"): open that one
+  function openTask(code: string) {
+    const t = rows.find((x) => x.code === code);
+    if (!t) return;
+    clearAll();
+    if (t.is_done && !showDone) setShowDone(true);
+    setOpenCode(code);
+    setTimeout(() => document.getElementById(`task-${code}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 80);
+  }
+  // how many open tasks each task is still holding up
+  const holds = useMemo(() => {
+    const h: Record<string, number> = {};
+    for (const x of rows) if (!x.is_done) for (const c of x.blocked_by ?? []) h[c] = (h[c] ?? 0) + 1;
+    return h;
+  }, [rows]);
 
   // ?task=<number> from a notification: open that task. The link may arrive while this page is
   // already showing (a second notification), so it is read on every change, not only on first load.
@@ -347,6 +365,9 @@ export default function Tasks() {
                 <textarea rows={2} value={nNotes} onChange={(e) => setNNotes(e.target.value)} placeholder="Where the paper is, who to call, anything Claude should know"
                   className={input} />
               </label>
+              <div className={`block ${label}`}>Waits on (optional)
+                <WaitsPicker value={nWaits} onChange={setNWaits} rows={rows} />
+              </div>
               <label className={`block ${label}`}>Photo or file (optional)
                 <input type="file" multiple accept="image/*,application/pdf" onChange={(e) => setNFiles(Array.from(e.target.files ?? []))}
                   className="mt-1 block w-full text-sm text-gray-700 file:mr-3 file:rounded-full file:border-0 file:bg-silver file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-navy" />
@@ -429,6 +450,8 @@ export default function Tasks() {
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[11px]">
                         {!isOpen && r.task.length > 160 && <span className="text-royal">click for full text</span>}
                         {r.repeat_every && <span className="text-gray-500" title="The next one is created when this one is closed">🔁 {repeatLabel(r.repeat_every)}</span>}
+                        {!r.is_done && (r.blocked_by?.length ?? 0) > 0 && <span className="font-semibold text-sky-700" title="Cannot go ahead until these tasks are done">🔗 Waits on {r.blocked_by!.map((c) => `#${c}`).join(", ")}</span>}
+                        {!r.is_done && holds[r.code] ? <span className="font-semibold text-amber-700" title="Other tasks are waiting for this one">🔗 {holds[r.code] === 1 ? "1 task waits" : `${holds[r.code]} tasks wait`} on this</span> : null}
                         {counts[r.code] ? <span className="text-gray-500">💬 {counts[r.code]}</span> : null}
                       </div>
                     </td>
@@ -442,7 +465,7 @@ export default function Tasks() {
                     <tr className="border-t border-gray-100 bg-silver/20">
                       <td colSpan={7} className="p-0">
                         <div className="sticky left-0 px-3 py-4 sm:px-6" style={gridW ? { width: gridW } : undefined}>
-                        <TaskDetail task={r} u={u} isAdmin={isAdmin} canEdit={canEdit} myId={profile?.id ?? null}
+                        <TaskDetail task={r} u={u} all={rows} onOpen={openTask} isAdmin={isAdmin} canEdit={canEdit} myId={profile?.id ?? null}
                           addedBy={nameOf(r.created_by)} whoOptions={whoOptions} resolveWho={resolveWho}
                           onChanged={load} onDelete={() => deleteTask(r)} />
                         </div>
@@ -460,14 +483,14 @@ export default function Tasks() {
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-[11px] text-gray-400">🔴 due within 7 days or overdue · 🟠 within 3 weeks · 🟡 within 6 weeks · 🟢 later · 🔵 waiting on someone else · ⚪ parked · ✅ done · 🔁 repeats · 💬 comments</p>
+      <p className="mt-2 text-[11px] text-gray-400">🔴 due within 7 days or overdue · 🟠 within 3 weeks · 🟡 within 6 weeks · 🟢 later · 🔵 waiting on someone else · ⚪ parked · ✅ done · 🔁 repeats · 🔗 waits on another task · 💬 comments</p>
     </div>
   );
 }
 
 // ---------------- one open task: status, edit, reassign, comments, history ----------------
-function TaskDetail({ task: r, u, isAdmin, canEdit, myId, addedBy, whoOptions, resolveWho, onChanged, onDelete }: {
-  task: Task; u: { icon: string; label: string }; isAdmin: boolean; canEdit: boolean; myId: string | null; addedBy: string | null;
+function TaskDetail({ task: r, u, all, onOpen, isAdmin, canEdit, myId, addedBy, whoOptions, resolveWho, onChanged, onDelete }: {
+  task: Task; u: { icon: string; label: string }; all: Task[]; onOpen: (code: string) => void; isAdmin: boolean; canEdit: boolean; myId: string | null; addedBy: string | null;
   whoOptions: React.ReactNode; resolveWho: (v: string, other?: string) => { assigned_to: string; assigned_user: string | null };
   onChanged: () => void; onDelete: () => void;
 }) {
@@ -481,6 +504,7 @@ function TaskDetail({ task: r, u, isAdmin, canEdit, myId, addedBy, whoOptions, r
   const [eDue, setEDue] = useState(r.due_date ?? "");
   const [eRepeat, setERepeat] = useState<string>(r.repeat_every ?? "");
   const [eNotes, setENotes] = useState(r.notes ?? "");
+  const [eWaits, setEWaits] = useState<string[]>(r.waits_on ?? []);
   const [reWho, setReWho] = useState("");
   // Escape while editing cancels the edit and leaves the task open (capture phase: runs before the page's own Escape)
   useEffect(() => {
@@ -523,11 +547,11 @@ function TaskDetail({ task: r, u, isAdmin, canEdit, myId, addedBy, whoOptions, r
     setComment(""); loadNotes(); onChanged();
   }
   function startEdit() {
-    setEText(r.task); setECat(r.category); setEDue(r.due_date ?? ""); setERepeat(r.repeat_every ?? ""); setENotes(r.notes ?? "");
+    setEText(r.task); setECat(r.category); setEDue(r.due_date ?? ""); setERepeat(r.repeat_every ?? ""); setENotes(r.notes ?? ""); setEWaits(r.waits_on ?? []);
     setEditing(true); setMsg(null);
   }
   function saveEdit() {
-    const patch: Record<string, unknown> = { task: eText, category: eCat, due_date: eDue || null, notes: eNotes };
+    const patch: Record<string, unknown> = { task: eText, category: eCat, due_date: eDue || null, notes: eNotes, waits_on: eWaits };
     if (r.source !== "TODO.md") patch.repeat_every = eRepeat || null;
     if (eRepeat && !eDue) return setMsg("A repeating task needs a due date.");
     edit(patch, () => setEditing(false));
@@ -541,6 +565,8 @@ function TaskDetail({ task: r, u, isAdmin, canEdit, myId, addedBy, whoOptions, r
   }
 
   const pending = r.edit_pending || r.assign_pending;
+  const byCode = new Map(all.map((x) => [x.code, x]));
+  const dependents = all.filter((x) => !x.is_done && x.code !== r.code && (x.waits_on ?? []).includes(r.code));
   return (
     <div onClick={(e) => e.stopPropagation()}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -612,6 +638,9 @@ function TaskDetail({ task: r, u, isAdmin, canEdit, myId, addedBy, whoOptions, r
           <label className={`block ${label}`}>Notes
             <textarea rows={2} value={eNotes} onChange={(e) => setENotes(e.target.value)} className={input} />
           </label>
+          <div className={`block ${label}`}>Waits on
+            <WaitsPicker value={eWaits} onChange={setEWaits} rows={all} self={r.code} />
+          </div>
           <div className="flex gap-2">
             <button onClick={saveEdit} disabled={busy} className="rounded-full bg-navy px-4 py-1.5 text-xs font-semibold text-white hover:bg-royal disabled:opacity-40">{busy ? "Saving…" : "Save"}</button>
             <button onClick={() => { setEditing(false); setMsg(null); }} disabled={busy} className="rounded-full border border-gray-300 px-4 py-1.5 text-xs font-semibold text-gray-600 hover:bg-silver">Cancel</button>
@@ -623,6 +652,19 @@ function TaskDetail({ task: r, u, isAdmin, canEdit, myId, addedBy, whoOptions, r
           <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-gray-800">{renderTask(r.task)}</p>
           {r.notes && <p className="mt-2 whitespace-pre-wrap text-xs text-gray-600"><span className="font-semibold">Notes:</span> {r.notes}</p>}
         </>
+      )}
+      {!editing && (r.waits_on?.length ?? 0) > 0 && (
+        <div className="mt-3">
+          <div className={label}>Waits on</div>
+          <ul className="mt-1 space-y-1">{r.waits_on!.map((c) => <DepLine key={c} code={c} t={byCode.get(c)} onOpen={onOpen} />)}</ul>
+          {!r.is_done && !(r.blocked_by?.length) && <p className="mt-1 text-xs font-semibold text-emerald-700">✓ All done: this task can go ahead.</p>}
+        </div>
+      )}
+      {dependents.length > 0 && (
+        <div className="mt-3">
+          <div className={label}>Waiting for this task</div>
+          <ul className="mt-1 space-y-1">{dependents.map((t) => <DepLine key={t.code} code={t.code} t={t} onOpen={onOpen} />)}</ul>
+        </div>
       )}
       {msg && <p className="mt-2 text-xs text-red-600">{msg}</p>}
 
@@ -663,6 +705,62 @@ function TaskDetail({ task: r, u, isAdmin, canEdit, myId, addedBy, whoOptions, r
             className="shrink-0 rounded-full bg-navy px-4 py-2 text-xs font-semibold text-white hover:bg-royal disabled:opacity-40">Add comment</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// one task number inside another task: urgency, number, the start of its text and its status; opens it
+function DepLine({ code, t, onOpen }: { code: string; t?: Task; onOpen: (code: string) => void }) {
+  if (!t) return <li className="text-xs text-gray-400">#{code} — not in your list (deleted, or given to someone else)</li>;
+  return (
+    <li>
+      <button type="button" onClick={() => onOpen(code)}
+        className={`flex w-full items-start gap-2 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-left text-xs hover:border-royal ${t.is_done ? "text-gray-400" : "text-gray-700"}`}>
+        <span className="shrink-0">{urgency(t).icon}</span>
+        <span className="shrink-0 font-semibold text-navy">#{code}</span>
+        <span className={`flex-1 ${t.is_done ? "line-through" : ""}`}>{taskSnippet(t.task, 110)}</span>
+        <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusStyles[t.status.toLowerCase()] ?? "bg-gray-100 text-gray-600"}`}>{t.status || "—"}</span>
+      </button>
+    </li>
+  );
+}
+
+// Choose the tasks this one waits on: open tasks only, never itself, never one that already waits
+// on it (directly or through others), which would be a circle. The database checks the same.
+function WaitsPicker({ value, onChange, rows, self }: { value: string[]; onChange: (v: string[]) => void; rows: Task[]; self?: string }) {
+  const byCode = useMemo(() => new Map(rows.map((r) => [r.code, r])), [rows]);
+  const options = useMemo(() => {
+    const reachesSelf = (code: string, seen: Set<string>): boolean => {
+      if (code === self) return true;
+      if (seen.has(code)) return false;
+      seen.add(code);
+      return (byCode.get(code)?.waits_on ?? []).some((c) => reachesSelf(c, seen));
+    };
+    return rows
+      .filter((r) => !r.is_done && r.code !== self && !value.includes(r.code) && !(self && reachesSelf(r.code, new Set())))
+      .sort((a, b) => (a.task_no ?? 0) - (b.task_no ?? 0) || a.code.localeCompare(b.code));
+  }, [rows, byCode, self, value]);
+  return (
+    <div className="font-normal normal-case tracking-normal">
+      {value.length > 0 && (
+        <ul className="mt-1 space-y-1">
+          {value.map((c) => {
+            const t = byCode.get(c);
+            return (
+              <li key={c} className="flex items-start gap-2 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700">
+                <span className="font-semibold text-navy">#{c}</span>
+                <span className="flex-1">{t ? taskSnippet(t.task, 90) : "not in your list"}{t?.is_done ? " (done)" : ""}</span>
+                <button type="button" onClick={() => onChange(value.filter((x) => x !== c))} className="text-gray-400 hover:text-red-600" title="Remove">✕</button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <select value="" onChange={(e) => e.target.value && onChange([...value, e.target.value])} className={input}>
+        <option value="">{value.length ? "+ Add another task it waits on…" : "Does not wait on another task"}</option>
+        {options.map((t) => <option key={t.code} value={t.code}>#{t.code} — {taskSnippet(t.task, 60)}</option>)}
+      </select>
+      <span className="mt-1 block text-[11px] text-gray-500">🔗 While any of these is open, this task shows 🔵 waiting. When the last one is closed, you get an alert that it can go ahead.</span>
     </div>
   );
 }

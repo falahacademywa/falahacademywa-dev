@@ -24,6 +24,9 @@ export interface Task {
   edited_at?: string | null;
   repeat_every?: Repeat | null;    // the next occurrence is created when this one is closed
   repeat_of?: string | null;
+  // phase 55: tasks this one waits on (numbers), and those of them still open (kept by the database)
+  waits_on?: string[];
+  blocked_by?: string[];
 }
 
 export type Repeat = "daily" | "weekly" | "monthly" | "yearly";
@@ -55,12 +58,15 @@ export interface Urgency { icon: string; rank: number; label: string; name: stri
 
 const DAY = 86400000;
 
-// Same rules as TODO.md: 🔴 ≤7 days or overdue · 🟠 ≤3 weeks · 🟡 ≤6 weeks · 🟢 later · 🔵 waiting · ⚪ parked · ✅ done
+// Same rules as TODO.md: 🔴 ≤7 days or overdue · 🟠 ≤3 weeks · 🟡 ≤6 weeks · 🟢 later · 🔵 waiting (on someone, or on
+// another task that is still open: phase 55) · ⚪ parked · ✅ done
 export function urgency(t: Task): Urgency {
   if (t.is_done) return { icon: "✅", rank: 9, label: "Done", name: "Done" };
   const st = t.status.toLowerCase();
   if (st === "parked" || st === "on hold") return { icon: "⚪", rank: 8, label: "Parked", name: "Parked" };
   if (st === "waiting") return { icon: "🔵", rank: 7, label: "Waiting on someone else", name: "Waiting" };
+  const b = t.blocked_by ?? [];
+  if (b.length) return { icon: "🔵", rank: 7, label: `Waiting for task ${b.join(", ")}`, name: "Waiting" };
   if (!t.due_date) return { icon: "🟢", rank: 4, label: "No fixed date", name: "Later" };
   const days = Math.round((new Date(t.due_date + "T12:00:00").getTime() - Date.now()) / DAY);
   if (days <= 7) return { icon: "🔴", rank: 1, label: days < 0 ? `${-days} days overdue` : `due in ${days} days`, name: "This week" };
@@ -93,3 +99,9 @@ export const BUCKETS: { icon: string; name: string; className: string }[] = [
   { icon: "🔵", name: "Waiting", className: "bg-sky-50 text-sky-700 border-sky-200" },
   { icon: "⚪", name: "Parked", className: "bg-gray-50 text-gray-600 border-gray-200" },
 ];
+
+// "Settle Falah's legal status: …" — a short one-line label for pickers and links (no ** / ` markers)
+export const taskSnippet = (text: string, n = 70) => {
+  const s = text.replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
+  return s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s;
+};
