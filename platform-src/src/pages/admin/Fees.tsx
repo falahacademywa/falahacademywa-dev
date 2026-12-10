@@ -1,10 +1,23 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase, configMissing } from "../../lib/supabase";
 import { todayStr, monthStr } from "../../lib/dates";
 import { useAuth } from "../../lib/auth";
 import LateFeeReminders from "../../components/LateFeeReminders";
 import ZelleDonation, { type ZelleForDonation } from "../../components/ZelleDonation";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
+
+// List filters (President 2026-12-10): this month's state and grade, kept in the URL
+// (/admin/fees?show=unpaid&grade=KG) so a reload or the Back button keeps them.
+type FeeState = "paid" | "unpaid" | "waived" | "nofee" | "later";
+const STATE_CHIPS: { key: FeeState; label: string; on: string; dot: string }[] = [
+  { key: "paid",   label: "Paid this month", on: "border-green-600 bg-green-600 text-white", dot: "bg-green-500" },
+  { key: "unpaid", label: "Not paid",        on: "border-red-600 bg-red-600 text-white",     dot: "bg-red-500" },
+  { key: "waived", label: "Waived",          on: "border-gray-600 bg-gray-600 text-white",   dot: "bg-gray-400" },
+  { key: "nofee",  label: "No fees",         on: "border-navy bg-navy text-white",           dot: "bg-navy" },
+  { key: "later",  label: "Starts later",    on: "border-blue-600 bg-blue-600 text-white",   dot: "bg-blue-500" },
+];
+const GRADE_ORDER = ["Pre-K", "KG", "Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5"];
+const gradeAt = (g: string) => { const i = GRADE_ORDER.indexOf(g); return i === -1 ? 99 : i; };
 
 interface PlanRow {
   id: string;
@@ -101,6 +114,30 @@ export default function Fees() {
     const rows = r.payments.filter((p) => periodKey(p) === m);
     return rows.some((p) => !isWaived(p)) ? "paid" : rows.length ? "waived" : "due";
   };
+  // one state per student for the filter chips; same rules as the badge on each card and the Dashboard tile
+  const feeState = (r: PlanRow): FeeState => {
+    if (Number(r.total_amount) <= 0) return "nofee";
+    if (r.start_date && r.start_date > todayStr()) return "later";
+    const s = monthStatus(r);
+    return s === "paid" ? "paid" : s === "waived" ? "waived" : "unpaid";
+  };
+  const [sp, setSp] = useSearchParams();
+  const show = (STATE_CHIPS.some((c) => c.key === sp.get("show")) ? sp.get("show") : null) as FeeState | null;
+  const grade = sp.get("grade");
+  const setFilter = (k: "show" | "grade", v: string | null) => {
+    const next = new URLSearchParams(sp);
+    if (v) next.set(k, v); else next.delete(k);
+    setSp(next, { replace: true });
+  };
+  const gradeOf = (r: PlanRow) => r.enrollments.grade_name || "No grade";
+  const grades = useMemo(() => [...new Set(plans.map(gradeOf))].sort((a, b) => gradeAt(a) - gradeAt(b) || a.localeCompare(b)), [plans]);
+  // each chip counts within the other filter, so the numbers always add up to what is on screen
+  const inGrade = plans.filter((r) => !grade || gradeOf(r) === grade);
+  const inState = plans.filter((r) => !show || feeState(r) === show);
+  const shown = inGrade.filter((r) => !show || feeState(r) === show);
+  const stateCount = (k: FeeState) => inGrade.filter((r) => feeState(r) === k).length;
+  const notPaidSum = shown.filter((r) => feeState(r) === "unpaid").reduce((s, r) => s + Number(r.total_amount), 0);
+  const monthName = new Date(monthStr() + "-15T12:00:00").toLocaleDateString("en-US", { month: "long" });
 
   async function waiveMonth(planId: string) {
     const { error } = await supabase.rpc("waive_fee_month", {
@@ -357,8 +394,57 @@ export default function Fees() {
         </form>
       )}
 
+      {plans.length > 0 && (
+        <div className="mb-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Show</span>
+            <button onClick={() => setFilter("show", null)}
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${!show ? "border-navy bg-navy text-white" : "border-gray-300 text-gray-600 hover:bg-silver"}`}>
+              All <span className="opacity-70">{inGrade.length}</span>
+            </button>
+            {STATE_CHIPS.map((c) => {
+              const n = stateCount(c.key);
+              if (c.key === "later" && !n && show !== "later") return null;   // only when a plan starts in the future
+              const on = show === c.key;
+              return (
+                <button key={c.key} onClick={() => setFilter("show", on ? null : c.key)}
+                  className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${on ? c.on : "border-gray-300 text-gray-600 hover:bg-silver"} ${!n && !on ? "opacity-50" : ""}`}>
+                  {!on && <span className={`h-2 w-2 rounded-full ${c.dot}`} />}
+                  {c.label} <span className="opacity-70">{n}</span>
+                </button>
+              );
+            })}
+          </div>
+          {grades.length > 1 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2">
+              <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Grade</span>
+              <button onClick={() => setFilter("grade", null)}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold ${!grade ? "border-royal bg-royal text-white" : "border-gray-300 text-gray-600 hover:bg-silver"}`}>
+                All grades <span className="opacity-70">{inState.length}</span>
+              </button>
+              {grades.map((g) => {
+                const on = grade === g;
+                const n = inState.filter((r) => gradeOf(r) === g).length;
+                return (
+                  <button key={g} onClick={() => setFilter("grade", on ? null : g)}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold ${on ? "border-royal bg-royal text-white" : "border-gray-300 text-gray-600 hover:bg-silver"} ${!n && !on ? "opacity-50" : ""}`}>
+                    {g} <span className="opacity-70">{n}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-gray-500">
+            <span>Showing <b className="text-navy">{shown.length}</b> of {plans.length} student{plans.length === 1 ? "" : "s"}</span>
+            {notPaidSum > 0 && <span className="text-red-700">· ${notPaidSum.toFixed(0)} not yet received for {monthName}</span>}
+            <span className="text-gray-400">· Paid, Not paid and Waived are for {monthName}</span>
+            {(show || grade) && <button onClick={() => setSp(new URLSearchParams(), { replace: true })} className="ml-auto font-semibold text-royal hover:underline">Clear filters</button>}
+          </div>
+        </div>
+      )}
+
       <div className="space-y-3">
-        {plans.map((r) => (
+        {shown.map((r) => (
           <div key={r.id} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-semibold text-navy">
@@ -527,6 +613,12 @@ export default function Fees() {
             )}
           </div>
         ))}
+        {plans.length > 0 && !shown.length && (
+          <p className="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-400">
+            No student matches this filter.{" "}
+            <button onClick={() => setSp(new URLSearchParams(), { replace: true })} className="font-semibold text-royal hover:underline">Show everyone</button>
+          </p>
+        )}
         {!configMissing && !plans.length && (
           <p className="rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-400">
             No fee plans yet. Create one per enrolled student above.
