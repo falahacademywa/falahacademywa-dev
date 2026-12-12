@@ -9,6 +9,10 @@ import { DateMenu, MultiSelect, StudentSelect, SearchBox, FilterTags } from "../
 //   (Claude writes the reply draft at the same time) or No action needed, with a one-line reason.
 //   Tabs: Needs action (drafts to review, being drafted, not sorted yet) · No action needed ·
 //   To post (approved; Claude posts it in Buzz) · Replied · All
+//   Since phase 57 (President 2026-12-11) a needs-action message has a type, picked with the chips
+//   under the tabs: 📋 Instructions (something for the school to follow; the draft is the Principal's
+//   reply) or 📝 Questions & homework from the curriculum (the draft is in the child's voice, the
+//   child's own answer left in [square brackets] for the office to ask and fill in).
 //   One filter bar (search, subject, student by grade, teacher, dates) with removable filter tags.
 //   List on the left, the open message on the right with its reply box; under it, the earlier
 //   answered or ignored messages for the same student and subject as a carousel (collapsed).
@@ -19,9 +23,15 @@ interface Msg {
   kind: string; title: string | null; body: string; sent_at: string; status: Status; request_note: string | null;
   reply_draft: string | null; reply_text: string | null; approved_at: string | null; replied_at: string | null; replied_by: string | null;
   action: "reply" | "none" | null; action_reason: string | null;   // phase 56: how Claude sorted it, and why
+  action_type: AType | null;                                        // phase 57: which kind of action
   students: { first_name: string; last_name: string; enrollments: { grade_name: string; status: string }[] } | null;
 }
 type Status = "new" | "draft_requested" | "draft_ready" | "approved" | "replied" | "no_reply";
+type AType = "instruction" | "question";
+const TYPES: Record<AType, { label: string; short: string; icon: string; cls: string; on: string }> = {
+  instruction: { label: "Instructions", short: "Instruction", icon: "📋", cls: "bg-sky-100 text-sky-800", on: "border-sky-700 bg-sky-700 text-white" },
+  question: { label: "Questions & homework", short: "Question / homework", icon: "📝", cls: "bg-violet-100 text-violet-800", on: "border-violet-700 bg-violet-700 text-white" },
+};
 const BADGE: Record<Status, { label: string; dot: string; cls: string }> = {
   new: { label: "Not sorted yet", dot: "bg-red-500", cls: "bg-red-100 text-red-700" },
   draft_requested: { label: "Claude is drafting", dot: "bg-purple-500", cls: "bg-purple-100 text-purple-800" },
@@ -57,6 +67,7 @@ export default function RedCometMessages() {
   const [student, setStudent] = useState("");
   const [teachersSel, setTeachersSel] = useState<string[]>([]);
   const [sel, setSel] = useState<number | null>(null);
+  const [atype, setAtype] = useState<AType | "unset" | "">("");   // phase 57 type chips (not on No action needed)
 
   async function load() {
     if (configMissing) return;
@@ -84,12 +95,14 @@ export default function RedCometMessages() {
       && (!n || [r.body, r.title, r.activity, r.from_name, name(r), r.reply_draft, r.reply_text].some((x) => (x ?? "").toLowerCase().includes(n))));
   }, [rows, subjects, student, teachersSel, q]);
   const inTab = (t: Tab) => filtered.filter((r) => TABS.find((x) => x.key === t)!.st.includes(r.status));
-  const list = inTab(tab);
+  const typeOn = tab === "none" ? "" : atype;
+  const isType = (r: Msg, t: AType | "unset") => (t === "unset" ? !r.action_type : r.action_type === t);
+  const list = inTab(tab).filter((r) => !typeOn || isType(r, typeOn));
   const current = (rows ?? []).find((r) => r.id === sel) ?? null;
   // on a computer the first message opens by itself; on a phone the list shows first
   useEffect(() => {
     if (window.innerWidth >= 1024 && (!current || !list.some((r) => r.id === current.id))) setSel(list[0]?.id ?? null);
-  }, [tab, rows, subjects, student, teachersSel, q]);
+  }, [tab, rows, subjects, student, teachersSel, q, atype]);
 
   const tags: { label: string; clear: () => void }[] = [
     ...(range.preset !== "year" ? [{ label: range.preset === "custom" ? `${range.from} – ${range.to}` : DATES.find(([p]) => p === range.preset)![1], clear: () => setRange({ preset: "year", ...presetRange("year") }) }] : []),
@@ -108,7 +121,7 @@ export default function RedCometMessages() {
   return (
     <div className="max-w-6xl">
       <h1 className="font-display text-2xl font-semibold text-navy">Red Comet Messages</h1>
-      <p className="mb-3 mt-1 text-sm text-gray-500">From the Red Comet teachers, saved by Claude from Buzz and sorted in two: <b>Needs action</b> comes with Claude's reply draft for you to check, change and approve; <b>No action needed</b> is for reading only. Claude posts approved replies in Buzz at the next session.</p>
+      <p className="mb-3 mt-1 text-sm text-gray-500">From the Red Comet teachers, saved by Claude from Buzz and sorted in two: <b>Needs action</b> comes with Claude's reply draft for you to check, change and approve; <b>No action needed</b> is for reading only. Needs action has two types: <b>📋 Instructions</b> (something for the school to follow; the draft is your reply) and <b>📝 Questions &amp; homework</b> from the curriculum (the draft is in the child's voice, with the child's own answer left in [square brackets] for you to ask and fill in). Claude posts approved replies in Buzz at the next session.</p>
 
       {/* tabs */}
       <div className="mb-3 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200">
@@ -123,6 +136,26 @@ export default function RedCometMessages() {
           );
         })}
       </div>
+
+      {/* phase 57: the two types of action (counted within the open tab) */}
+      {tab !== "none" && rows && (() => {
+        const base = inTab(tab);
+        const unset = base.filter((r) => isType(r, "unset")).length;
+        const chip = (k: AType | "unset" | "", label: string, n: number, on: string) => (
+          <button key={k || "all"} onClick={() => setAtype(atype === k ? "" : k)}
+            className={`rounded-full border px-3 py-1 text-xs font-semibold ${atype === k ? on : "border-gray-300 bg-white text-gray-600 hover:bg-silver"} ${!n && atype !== k ? "opacity-50" : ""}`}>
+            {label} <span className="opacity-70">{n}</span>
+          </button>
+        );
+        return (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Type</span>
+            {chip("", "All", base.length, "border-navy bg-navy text-white")}
+            {(Object.keys(TYPES) as AType[]).map((k) => chip(k, `${TYPES[k].icon} ${TYPES[k].label}`, base.filter((r) => isType(r, k)).length, TYPES[k].on))}
+            {(unset > 0 || atype === "unset") && chip("unset", "Type not set", unset, "border-gray-600 bg-gray-600 text-white")}
+          </div>
+        );
+      })()}
 
       {/* one filter bar (same as the reports) */}
       <div className="mb-3">
@@ -151,6 +184,7 @@ export default function RedCometMessages() {
                   <span className="ml-auto shrink-0 text-[11px] text-gray-400">{day(m.sent_at)}</span>
                 </div>
                 <div className="ml-4 flex items-center gap-2 text-xs text-gray-500">
+                  {m.action_type && m.status !== "no_reply" && <span className="shrink-0" title={TYPES[m.action_type].short}>{TYPES[m.action_type].icon}</span>}
                   <span className="truncate">{m.subject}{m.activity ? ` · ${m.activity}` : ""}</span>
                   {(tab === "needs" || tab === "all") && <span className={`ml-auto shrink-0 rounded-full px-1.5 text-[10px] font-semibold ${BADGE[m.status].cls}`}>{BADGE[m.status].label}</span>}
                 </div>
@@ -158,7 +192,7 @@ export default function RedCometMessages() {
                 {m.action_reason && <div className="ml-4 truncate text-[11px] italic text-gray-400">↳ {m.action_reason}</div>}
               </button>
             ))}
-            {!list.length && <p className="p-8 text-center text-sm text-gray-400">{tab === "needs" ? "Nothing needs action right now." : "No messages here."}</p>}
+            {!list.length && <p className="p-8 text-center text-sm text-gray-400">{typeOn ? "No messages of this type here." : tab === "needs" ? "Nothing needs action right now." : "No messages here."}</p>}
           </div>
           {/* reading pane */}
           <div className={`min-h-[20rem] ${current ? "" : "hidden lg:block"}`}>
@@ -201,9 +235,22 @@ function Reader({ m, name, grade, canEdit, onSave, onBack }: { m: Msg; name: str
       {/* how Claude sorted it, and why */}
       {m.action && (
         <div className={`mt-2 rounded-lg px-3 py-2 text-xs ${m.action === "reply" ? "bg-amber-50 text-amber-900" : "bg-gray-100 text-gray-700"}`}>
-          <b>Claude: {m.action === "reply" ? "needs action" : "no action needed"}</b>
+          <b>Claude: {m.action === "reply" ? "needs action" : "no action needed"}{m.action === "reply" && m.action_type ? ` · ${TYPES[m.action_type].icon} ${TYPES[m.action_type].short}` : ""}</b>
           {m.action_reason ? ` — ${m.action_reason}` : ""}
           {moved && <span className="text-gray-500"> · moved by the office</span>}
+        </div>
+      )}
+      {/* phase 57: the type of action, which the office can change */}
+      {canEdit && m.status !== "replied" && m.status !== "new" && sortedAs(m.status) === "reply" && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="font-semibold text-gray-500">Type:</span>
+          {(Object.keys(TYPES) as AType[]).map((k) => (
+            <button key={k} onClick={() => m.action_type !== k && onSave({ action_type: k })}
+              className={`rounded-full border px-2.5 py-0.5 font-semibold ${m.action_type === k ? TYPES[k].on : "border-gray-300 bg-white text-gray-600 hover:bg-silver"}`}>
+              {TYPES[k].icon} {TYPES[k].short}
+            </button>
+          ))}
+          {!m.action_type && <span className="text-gray-400">not set yet</span>}
         </div>
       )}
 
@@ -247,6 +294,9 @@ function Reader({ m, name, grade, canEdit, onSave, onBack }: { m: Msg; name: str
                 {m.status === "approved" ? "Approved — Claude posts this in Buzz at the next session" : m.reply_draft ? "Claude's draft — change anything you like, then approve" : "Your reply — write it, then approve"}
                 <textarea rows={6} value={draft} onChange={(e) => setDraft(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-2 py-1.5 text-sm font-normal text-gray-800" />
               </label>
+              {m.action_type === "question" && m.status === "draft_ready" && (
+                <p className="rounded-lg bg-violet-50 px-2 py-1.5 text-[11px] text-violet-900">📝 A question for the student: ask {m.students?.first_name ?? "the student"} and type their own answer where the [square brackets] are. Claude writes the sentence around it but never answers for the student.</p>
+              )}
               {/\[[^\]]*\]/.test(draft) && <p className="text-[11px] font-semibold text-amber-700">Fill in the part in [square brackets] before you approve.</p>}
               <div className="flex flex-wrap gap-2">
                 {m.status === "draft_ready" && <button onClick={() => onSave({ status: "approved", reply_draft: draft })} disabled={!draft.trim() || /\[[^\]]*\]/.test(draft)} className={`${btn} bg-navy text-white`}>Approve &amp; submit</button>}
