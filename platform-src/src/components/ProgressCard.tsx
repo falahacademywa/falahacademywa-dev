@@ -1,6 +1,7 @@
 // "How is my child doing?" on the parent home page (President 2026-11-26): this month's attendance,
 // the latest Qur'an note and the latest note from each class subject, from what teachers already post.
 // Red Comet workbook pages are NOT shown to parents (President's decision 2026-11-26).
+import { toPlain } from "./RichText";
 import { useMemo } from "react";
 
 interface Upd { id: string; subject: string; note: string; update_date: string; homework_due: string | null }
@@ -42,7 +43,7 @@ export default function ProgressCard({ firstName, monthLabel, counts, updates, o
       {quran.length ? quran.map((u) => (
         <div key={u.id} className="mt-1.5 rounded-lg border-l-4 border-emerald-brand bg-emerald-50/50 px-3 py-2">
           <div className="text-[11px] font-semibold text-emerald-deep">{day(u.update_date)}</div>
-          <p className="line-clamp-3 whitespace-pre-wrap text-sm text-gray-800">{u.note}</p>
+          <p className="line-clamp-3 whitespace-pre-wrap text-sm text-gray-800">{toPlain(u.note)}</p>
         </div>
       )) : <p className="mt-1 text-sm text-gray-400">No Qur'an note from the teacher yet.</p>}
 
@@ -56,7 +57,7 @@ export default function ProgressCard({ firstName, monthLabel, counts, updates, o
                 <span className="text-[11px] text-gray-400">{day(u.update_date)}</span>
                 {u.homework_due && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">Homework due {day(u.homework_due)}</span>}
               </div>
-              <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-sm text-gray-700">{u.note}</p>
+              <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-sm text-gray-700">{toPlain(u.note)}</p>
             </div>
           ))}
         </div>

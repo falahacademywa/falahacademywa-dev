@@ -8,6 +8,7 @@ import { useState } from "react";
 import { supabase } from "../lib/supabase";
 import { KINDS, ordinal, timeShort, type BehaviorKind } from "../lib/behavior";
 import SecureImg from "./SecureImg";
+import { RichEditor, toPlain } from "./RichText";
 
 export interface BehaviorChild { id: string; first_name: string; last_name: string; grade_name: string | null; photo?: string | null }
 interface Result { id: number; kind: BehaviorKind; nth: number | null; policy_step: string | null; first_name: string; occurred_at: string; parents_linked: number; staff_told: number }
@@ -21,7 +22,8 @@ export default function BehaviorForm({ child, onDone, office = false, onSaved }:
 
   async function send() {
     if (!kind) return setErr("Choose what happened.");
-    if (!details.trim()) return setErr("Write a few words about what happened.");
+    if (!toPlain(details)) return setErr("Write a few words about what happened.");
+    if (toPlain(details).length > 2000 || details.length > 8000) return setErr("That is too long. A few sentences are enough.");
     setBusy(true); setErr(null);
     const { data, error } = await supabase.rpc("behavior_report", { p_student: child.id, p_kind: kind, p_details: details.trim() });
     setBusy(false);
@@ -92,9 +94,8 @@ export default function BehaviorForm({ child, onDone, office = false, onSaved }:
       </div>
       <div className="mb-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
         <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-gray-400">In a few words</p>
-        <textarea value={details} onChange={(e) => { setDetails(e.target.value); setErr(null); }} rows={3} maxLength={2000}
-          placeholder="What you saw and heard"
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+        {/* phase 58: bold, italic, sizes and lists; no pictures (a photo could show another child) */}
+        <RichEditor value={details} onChange={(v) => { setDetails(v); setErr(null); }} placeholder="What you saw and heard" minHeight="4.5rem" />
         <p className="mt-1 text-[11px] text-gray-500">The Principal checks it, then the parents read it. Facts only, no other child's name.</p>
       </div>
       {err && <div className="mb-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{err}</div>}

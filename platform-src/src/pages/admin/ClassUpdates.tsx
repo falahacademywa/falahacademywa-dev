@@ -2,12 +2,16 @@
 // event on its day ("KG: Mathematics", "G1: Science"), one color per grade;
 // clicking an event scrolls to that update in the list below and highlights
 // it. Arrows move freely through past and future months. (phase 22)
+// 2026-12-12: the month and grade live in the address (Back keeps them), and the arrows, grade
+// filter and calendar events stay usable for staff with view-only access (class "view-ok").
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase, configMissing } from "../../lib/supabase";
 import { todayStr } from "../../lib/dates";
 import { usDate } from "../../lib/format";
 import { type GradeLite, gradeColor, gradeShort, shiftMonth, monthLabel, monthRange, monthCells, isWeekend } from "../../lib/calendar";
 import { SecureLink } from "../../components/SecureImg";
+import { useUrlState } from "../../lib/urlState";
+import { RichView, toPlain } from "../../components/RichText";
 
 interface Row {
   id: string; subject: string; note: string; update_date: string; homework_due: string | null;
@@ -17,10 +21,12 @@ interface Row {
 }
 
 export default function ClassUpdates() {
-  const [month, setMonth] = useState(todayStr().slice(0, 7));
+  const [month, setMonth] = useUrlState("month", todayStr().slice(0, 7));
   const [grades, setGrades] = useState<GradeLite[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
-  const [gradeF, setGradeF] = useState<number | "">("");
+  const [gradeRaw, setGradeRaw] = useUrlState("grade");
+  const gradeF: number | "" = gradeRaw === "" ? "" : Number(gradeRaw);
+  const setGradeF = (v: number | "") => setGradeRaw(v === "" ? "" : String(v));
   const [focus, setFocus] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -78,7 +84,7 @@ export default function ClassUpdates() {
     <div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-semibold text-navy">Class Updates</h1>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="view-ok flex flex-wrap items-center gap-2">
           <select value={gradeF} onChange={(e) => setGradeF(e.target.value === "" ? "" : Number(e.target.value))} className="rounded border border-gray-300 bg-white px-2 py-1 text-sm">
             <option value="">All grades</option>
             {grades.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
@@ -119,9 +125,9 @@ export default function ClassUpdates() {
                 <div className={`mb-1 text-xs font-semibold ${d === today ? "inline-block rounded-full bg-navy px-1.5 text-white" : "text-gray-500"}`}>{Number(d.slice(-2))}</div>
                 <div className="flex flex-col gap-1">
                   {shown.map((u) => { const g = gradeOf(u); const c = gradeColor(grades, g); return (
-                    <button key={u.id} onClick={() => jump(u.id)}
-                      title={`${gradeName(g)} · ${u.subject}${u.enrollments ? ` · ${u.enrollments.students.first_name} ${u.enrollments.students.last_name}` : ""}\n${u.note.slice(0, 160)}`}
-                      className={`cursor-pointer rounded border px-1.5 py-0.5 text-left text-[11px] font-semibold leading-4 hover:ring-2 ${c.chip} ${c.ring}`}>
+                    <button key={u.id} onClick={() => jump(u.id)} type="button"
+                      title={`${gradeName(g)} · ${u.subject}${u.enrollments ? ` · ${u.enrollments.students.first_name} ${u.enrollments.students.last_name}` : ""}\n${toPlain(u.note).slice(0, 160)}`}
+                      className={`view-ok cursor-pointer rounded border px-1.5 py-0.5 text-left text-[11px] font-semibold leading-4 hover:ring-2 ${c.chip} ${c.ring}`}>
                       {gradeShort(gradeName(g))}: {u.subject}{u.enrollments ? ` (${u.enrollments.students.first_name})` : ""}{u.homework_due ? " ★" : ""}
                     </button>
                   ); })}
@@ -154,7 +160,7 @@ export default function ClassUpdates() {
                       : u.attachment_url && <SecureLink href={u.attachment_url} target="_blank" rel="noreferrer" className="text-xs font-semibold text-royal hover:underline">Attachment</SecureLink>}
                     <button onClick={() => remove(u.id)} className="text-xs text-gray-400 hover:text-red-600">Delete</button>
                   </div>
-                  <p className="mt-1.5 whitespace-pre-wrap text-sm text-gray-700">{u.note}</p>
+                  <RichView text={u.note} className="mt-1.5 text-sm text-gray-700" />
                 </div>
               ); })}
             </div>

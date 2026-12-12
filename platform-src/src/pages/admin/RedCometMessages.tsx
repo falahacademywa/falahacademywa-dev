@@ -3,6 +3,7 @@ import { supabase, configMissing } from "../../lib/supabase";
 import { useAuth } from "../../lib/auth";
 import { presetRange, type Preset } from "../../lib/reports";
 import { DateMenu, MultiSelect, StudentSelect, SearchBox, FilterTags } from "../../components/ReportControls";
+import { useUrlState } from "../../lib/urlState";
 
 // Red Comet → Messages (phase 44, President 2026-11-10): an inbox.
 //   Since phase 56 (President 2026-12-09) Claude sorts every message as it saves it: Needs action
@@ -18,6 +19,7 @@ import { DateMenu, MultiSelect, StudentSelect, SearchBox, FilterTags } from "../
 //   answered or ignored messages for the same student and subject as a carousel (collapsed).
 // Claude saves the messages from Buzz (scripts/redcomet-messages.py), drafts the replies asked for,
 // and posts approved replies in Buzz with the President signed in. Kept for the whole school year.
+// 2026-12-12: tab, type and filters live in the address (Back keeps them); browsing controls are view-ok
 interface Msg {
   id: number; student_id: string | null; subject: string; activity: string | null; from_name: string | null;
   kind: string; title: string | null; body: string; sent_at: string; status: Status; request_note: string | null;
@@ -58,16 +60,38 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: 
 export default function RedCometMessages() {
   const { can, profile } = useAuth();
   const canEdit = profile?.role === "admin" || can("redcomet", "edit");
-  const [range, setRange] = useState<{ preset: Preset; from: string; to: string }>({ preset: "year", ...presetRange("year") });
+  // dates: ?range=<preset>, plus ?from=&to= for custom dates; subjects comma-separated, teachers "|"-separated
+  const [presetRaw, setPreset] = useUrlState("range", "year");
+  const [fromRaw, setFrom] = useUrlState("from");
+  const [toRaw, setTo] = useUrlState("to");
+  const range = useMemo(() => {
+    const preset = presetRaw as Preset;
+    if (preset !== "custom") return { preset, ...presetRange(preset) };
+    const def = presetRange("year");
+    return { preset, from: fromRaw || def.from, to: toRaw || def.to };
+  }, [presetRaw, fromRaw, toRaw]);
+  const setRange = (v: { preset: Preset; from: string; to: string }) => {
+    setPreset(v.preset);
+    setFrom(v.preset === "custom" ? v.from : "");
+    setTo(v.preset === "custom" ? v.to : "");
+  };
   const [rows, setRows] = useState<Msg[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>("needs");
-  const [q, setQ] = useState("");
-  const [subjects, setSubjects] = useState<string[]>([]);
-  const [student, setStudent] = useState("");
-  const [teachersSel, setTeachersSel] = useState<string[]>([]);
+  const [tabRaw, setTabRaw] = useUrlState("tab", "needs");
+  const tab: Tab = TABS.some((t) => t.key === tabRaw) ? (tabRaw as Tab) : "needs";
+  const setTab = (v: Tab) => setTabRaw(v);
+  const [q, setQ] = useUrlState("q");
+  const [subjectRaw, setSubjectRaw] = useUrlState("subject");
+  const subjects = useMemo(() => (subjectRaw ? subjectRaw.split(",") : []), [subjectRaw]);
+  const setSubjects = (v: string[]) => setSubjectRaw(v.join(","));
+  const [student, setStudent] = useUrlState("student");
+  const [teacherRaw, setTeacherRaw] = useUrlState("teacher");
+  const teachersSel = useMemo(() => (teacherRaw ? teacherRaw.split("|") : []), [teacherRaw]);
+  const setTeachersSel = (v: string[]) => setTeacherRaw(v.join("|"));
   const [sel, setSel] = useState<number | null>(null);
-  const [atype, setAtype] = useState<AType | "unset" | "">("");   // phase 57 type chips (not on No action needed)
+  const [atypeRaw, setAtypeRaw] = useUrlState("type");   // phase 57 type chips (not on No action needed)
+  const atype: AType | "unset" | "" = atypeRaw === "instruction" || atypeRaw === "question" || atypeRaw === "unset" ? atypeRaw : "";
+  const setAtype = (v: AType | "unset" | "") => setAtypeRaw(v);
 
   async function load() {
     if (configMissing) return;
@@ -124,7 +148,7 @@ export default function RedCometMessages() {
       <p className="mb-3 mt-1 text-sm text-gray-500">From the Red Comet teachers, saved by Claude from Buzz and sorted in two: <b>Needs action</b> comes with Claude's reply draft for you to check, change and approve; <b>No action needed</b> is for reading only. Needs action has two types: <b>📋 Instructions</b> (something for the school to follow; the draft is your reply) and <b>📝 Questions &amp; homework</b> from the curriculum (the draft is in the child's voice, with the child's own answer left in [square brackets] for you to ask and fill in). Claude posts approved replies in Buzz at the next session.</p>
 
       {/* tabs */}
-      <div className="mb-3 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200">
+      <div className="view-ok mb-3 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-gray-200">
         {TABS.map((t) => {
           const n = inTab(t.key).length;
           return (
@@ -148,7 +172,7 @@ export default function RedCometMessages() {
           </button>
         );
         return (
-          <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="view-ok mb-3 flex flex-wrap items-center gap-2">
             <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Type</span>
             {chip("", "All", base.length, "border-navy bg-navy text-white")}
             {(Object.keys(TYPES) as AType[]).map((k) => chip(k, `${TYPES[k].icon} ${TYPES[k].label}`, base.filter((r) => isType(r, k)).length, TYPES[k].on))}
@@ -158,7 +182,7 @@ export default function RedCometMessages() {
       })()}
 
       {/* one filter bar (same as the reports) */}
-      <div className="mb-3">
+      <div className="view-ok mb-3">
         <div className="flex flex-wrap items-center gap-2">
           <SearchBox value={q} onChange={setQ} placeholder="Search messages and replies" />
           <DateMenu {...range} onChange={setRange} presets={DATES} />
@@ -176,7 +200,7 @@ export default function RedCometMessages() {
           <div className={`max-h-[72vh] overflow-y-auto lg:border-r lg:border-gray-200 ${current ? "hidden lg:block" : ""}`}>
             {list.map((m) => (
               <button key={m.id} onClick={() => setSel(m.id)}
-                className={`block w-full border-b border-gray-100 px-3 py-2.5 text-left last:border-0 ${m.id === sel ? "border-l-4 border-l-royal bg-silver/70" : "hover:bg-silver/40"}`}>
+                className={`view-ok block w-full border-b border-gray-100 px-3 py-2.5 text-left last:border-0 ${m.id === sel ? "border-l-4 border-l-royal bg-silver/70" : "hover:bg-silver/40"}`}>
                 <div className="flex items-center gap-2">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${BADGE[m.status].dot}`} title={BADGE[m.status].label} />
                   <span className="truncate font-semibold text-navy">{name(m)}</span>
@@ -222,7 +246,7 @@ function Reader({ m, name, grade, canEdit, onSave, onBack }: { m: Msg; name: str
   const moved = m.action && m.action !== sortedAs(m.status);
   return (
     <div className="p-4">
-      <button onClick={onBack} className="mb-2 text-xs font-semibold text-royal lg:hidden">‹ Back to the list</button>
+      <button onClick={onBack} className="view-ok mb-2 text-xs font-semibold text-royal lg:hidden">‹ Back to the list</button>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-display text-lg font-semibold text-navy">{name}</span>
         {grade && <span className="text-sm text-gray-400">{grade}</span>}
@@ -340,7 +364,7 @@ function History({ m, name }: { m: Msg; name: string }) {
   const h = items[Math.min(i, items.length - 1)];
   return (
     <div className="mt-4 border-t border-gray-100 pt-3">
-      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 text-left text-sm font-semibold text-navy">
+      <button onClick={() => setOpen(!open)} className="view-ok flex w-full items-center gap-2 text-left text-sm font-semibold text-navy">
         <span className="w-3 text-gray-400">{open ? "▾" : "▸"}</span>
         History — {name.split(" ")[0]} · {m.subject}
         <span className="text-xs font-normal text-gray-500">{answered} answered{items.length - answered ? `, ${items.length - answered} no reply` : ""}</span>
@@ -361,7 +385,7 @@ function History({ m, name }: { m: Msg; name: string }) {
               </div>
             )}
           </div>
-          <div className="mt-2 flex items-center justify-center gap-3">
+          <div className="view-ok mt-2 flex items-center justify-center gap-3">
             <button onClick={() => setI(Math.max(0, i - 1))} disabled={i === 0} aria-label="Newer" className="rounded-full border border-gray-300 px-2.5 py-0.5 text-sm disabled:opacity-30">‹</button>
             <div className="flex items-center gap-1">
               {items.length <= 12

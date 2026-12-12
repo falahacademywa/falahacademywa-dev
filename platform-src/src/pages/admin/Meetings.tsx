@@ -4,10 +4,12 @@
 // Qur'an teacher posted, and — with edit permission — the invite list: leave a child out, or
 // put two children in one meeting (siblings, even when the portal has different phones).
 // The office also controls the times (2026-11-03): open or close each time per class, add a time.
+// 2026-12-12: the chosen meeting day lives in the address (Back keeps it); browsing controls are view-ok
 import { useEffect, useMemo, useState } from "react";
 import { supabase, configMissing } from "../../lib/supabase";
 import { useAuth } from "../../lib/auth";
 import { ampm, longDate, KIND_LABEL, type Remark } from "../../lib/meetings";
+import { useUrlState } from "../../lib/urlState";
 
 interface Stu { student_id: string; name: string; grade: string | null; family_no: number; invited: boolean; slot: string | null;
   parent_name: string | null; phone: string | null; booked_at: string | null; remarks: Record<string, Remark> }
@@ -19,7 +21,9 @@ export default function Meetings() {
   const { can } = useAuth();
   const canEdit = can("meetings", "edit");
   const [view, setView] = useState<View | null | undefined>(undefined);
-  const [evId, setEvId] = useState<number | null>(null);
+  const [evRaw, setEvRaw] = useUrlState("event");
+  const evId: number | null = evRaw ? Number(evRaw) : null;
+  const setEvId = (v: number | null) => setEvRaw(v == null ? "" : String(v));
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [newTime, setNewTime] = useState("");
@@ -48,7 +52,7 @@ export default function Meetings() {
     <div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-semibold text-navy">Parent meetings</h1>
-        <div className="flex items-center gap-2">
+        <div className="view-ok flex items-center gap-2">
           {view.events.length > 1 && (
             <select value={ev.id} onChange={(e) => setEvId(Number(e.target.value))} className="rounded border border-gray-300 bg-white px-2 py-1 text-sm">
               {view.events.map((x) => <option key={x.id} value={x.id}>{x.title} · {x.date}</option>)}
@@ -124,8 +128,8 @@ function ClassCard({ c, ev, canEdit, busy, act }: { c: Cls; ev: Ev; canEdit: boo
       </div>
       {link && (
         <div className="mt-2 flex items-center gap-2">
-          <input readOnly value={link} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 rounded border border-gray-200 bg-silver/50 px-2 py-1 font-mono text-sm text-navy" />
-          <button onClick={copy} className="shrink-0 rounded border border-navy/30 px-2.5 py-1 text-xs font-semibold text-navy hover:bg-silver">{copied ? "Copied ✓" : "Copy link"}</button>
+          <input readOnly value={link} onFocus={(e) => e.target.select()} className="view-ok min-w-0 flex-1 rounded border border-gray-200 bg-silver/50 px-2 py-1 font-mono text-sm text-navy" />
+          <button onClick={copy} className="view-ok shrink-0 rounded border border-navy/30 px-2.5 py-1 text-xs font-semibold text-navy hover:bg-silver">{copied ? "Copied ✓" : "Copy link"}</button>
           <a href={link} target="_blank" rel="noreferrer" className="shrink-0 text-xs font-semibold text-royal hover:underline">Open</a>
         </div>
       )}
@@ -170,7 +174,7 @@ function ClassCard({ c, ev, canEdit, busy, act }: { c: Cls; ev: Ev; canEdit: boo
       {/* remarks posted after the meetings */}
       <div className="mt-3">
         <div className="mb-1 text-xs font-bold uppercase tracking-wide text-gray-400">Remarks</div>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="view-ok flex flex-wrap gap-1.5">
           {invited.map((s) => (
             <button key={s.student_id} onClick={() => setOpenRemark(openRemark === s.student_id ? null : s.student_id)}
               className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${openRemark === s.student_id ? "border-navy bg-navy text-white" : "border-gray-200 bg-white text-gray-700 hover:bg-silver"}`}>
@@ -196,7 +200,7 @@ function ClassCard({ c, ev, canEdit, busy, act }: { c: Cls; ev: Ev; canEdit: boo
       </div>
 
       {/* invite list */}
-      <button onClick={() => setListOpen(!listOpen)} className="mt-3 text-xs font-semibold text-royal hover:underline">
+      <button onClick={() => setListOpen(!listOpen)} className="view-ok mt-3 text-xs font-semibold text-royal hover:underline">
         {listOpen ? "▴ Hide invite list" : `▾ Invite list (${invited.length} of ${c.students.length} children invited)`}
       </button>
       {listOpen && (

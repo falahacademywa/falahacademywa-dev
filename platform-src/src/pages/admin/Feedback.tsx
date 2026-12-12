@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase, configMissing } from "../../lib/supabase";
+import { useUrlFlag } from "../../lib/urlState";
 
 interface Row {
   id: string;
@@ -18,7 +19,8 @@ const catStyles: Record<string, string> = {
 
 export default function Feedback() {
   const [rows, setRows] = useState<Row[]>([]);
-  const [showResolved, setShowResolved] = useState(false);
+  // 2026-12-12: "Show resolved" lives in the address (Back keeps it); the tick box is view-ok
+  const [showResolved, setShowResolved] = useUrlFlag("resolved");
 
   async function load() {
     if (configMissing) return;
@@ -40,7 +42,7 @@ export default function Feedback() {
     <div className="max-w-3xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-semibold text-navy">Parent Feedback</h1>
-        <label className="flex items-center gap-2 text-sm text-gray-600">
+        <label className="view-ok flex items-center gap-2 text-sm text-gray-600">
           <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
           Show resolved
         </label>

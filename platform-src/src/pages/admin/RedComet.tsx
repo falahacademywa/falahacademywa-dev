@@ -15,14 +15,16 @@
 // 2026-11-01 (President): the last 12 months instead of two; thumbnails are signed
 // only when their entry is on screen (keeps Supabase egress on the free plan); hover
 // a photo → tick box to select, Delete bar at the bottom (no separate select mode).
+// 2026-12-12: the filters live in the address (Back keeps them; ?status= and ?check= from the
+// Dashboard and alerts still work); browsing controls are view-ok. The view stays in localStorage.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
 import { supabase, configMissing } from "../../lib/supabase";
 import { useAuth } from "../../lib/auth";
 import { compressImage, todayISO } from "../../lib/teacher";
 import { todayStr } from "../../lib/dates";
 import { usDate } from "../../lib/format";
 import { type GradeLite, gradeColor, shiftMonth, monthLabel, monthRange } from "../../lib/calendar";
+import { useUrlState } from "../../lib/urlState";
 
 interface Row {
   id: number; enrollment_id: string; path: string; taken_at: string; subject: string | null; note: string | null;
@@ -57,14 +59,20 @@ export default function RedComet() {
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [view, setView] = useState<View>(() => { try { return (localStorage.getItem(VIEW_KEY) as View) || "timeline"; } catch { return "timeline"; } });
-  const [monthF, setMonthF] = useState<"all" | string>("all");
-  const [gradeF, setGradeF] = useState<number | "">("");
-  const [studentF, setStudentF] = useState("");
-  const [subjectF, setSubjectF] = useState("");
-  const [teacherF, setTeacherF] = useState("");
-  const [sp] = useSearchParams();   // /admin/redcomet?status=pending from the Dashboard tile
-  const [statusF, setStatusF] = useState<"" | Entered>(() => { const v = sp.get("status"); return v === "pending" || v === "entered" || v === "rejected" ? v : ""; });
-  const [checkF, setCheckF] = useState(sp.get("check") === "flagged");   // only photos the photo check flagged
+  const [monthF, setMonthF] = useUrlState("month", "all");
+  const [gradeRaw, setGradeRaw] = useUrlState("grade");
+  const gradeF: number | "" = gradeRaw === "" ? "" : Number(gradeRaw);
+  const setGradeF = (v: number | "") => setGradeRaw(v === "" ? "" : String(v));
+  const [studentF, setStudentF] = useUrlState("student");
+  const [subjectF, setSubjectF] = useUrlState("subject");
+  const [teacherF, setTeacherF] = useUrlState("teacher");
+  // /admin/redcomet?status=pending from the Dashboard tile
+  const [statusRaw, setStatusRaw] = useUrlState("status");
+  const statusF: "" | Entered = statusRaw === "pending" || statusRaw === "entered" || statusRaw === "rejected" ? statusRaw : "";
+  const setStatusF = (v: "" | Entered) => setStatusRaw(v);
+  const [checkRaw, setCheckRaw] = useUrlState("check");
+  const checkF = checkRaw === "flagged";   // only photos the photo check flagged
+  const setCheckF = (v: boolean) => setCheckRaw(v ? "flagged" : "");
   const { can } = useAuth();
   const canEdit = can("redcomet", "edit");
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -289,7 +297,7 @@ export default function RedComet() {
     return (
       <div key={n.key} className={`${pad} ${n.level === 0 ? "mb-3" : "mt-1.5"}`}>
         <button onClick={() => toggle(n.key, o)} aria-expanded={o}
-          className={`flex w-full flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-left hover:bg-silver/60 ${n.level === 0 ? "border-gray-200 bg-white shadow-sm" : "border-transparent bg-white/70"} ${pend && !o ? "border-l-4 border-l-amber-400" : ""}`}>
+          className={`view-ok flex w-full flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-left hover:bg-silver/60 ${n.level === 0 ? "border-gray-200 bg-white shadow-sm" : "border-transparent bg-white/70"} ${pend && !o ? "border-l-4 border-l-amber-400" : ""}`}>
           <span className={`w-4 text-center text-xs text-gray-400 transition-transform ${o ? "rotate-90" : ""}`}>▶</span>
           <span className={`${head} ${chip ? `inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${chip}` : ""}`}>
             {n.label}
@@ -312,7 +320,7 @@ export default function RedComet() {
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-semibold text-navy">Red Comet</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex overflow-hidden rounded-lg border border-gray-300 bg-white text-sm">
+          <div className="view-ok flex overflow-hidden rounded-lg border border-gray-300 bg-white text-sm">
             {(["timeline", "grouped"] as View[]).map((v) => (
               <button key={v} onClick={() => setView(v)}
                 className={`px-3 py-1 ${view === v ? "bg-navy font-semibold text-white" : "text-gray-600 hover:bg-silver"}`}>
@@ -322,14 +330,14 @@ export default function RedComet() {
           </div>
           {view === "grouped" && (
             <>
-              <button onClick={() => setAll(true)} className="rounded border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-600 hover:bg-silver">Expand all</button>
-              <button onClick={() => setAll(false)} className="rounded border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-600 hover:bg-silver">Collapse all</button>
+              <button onClick={() => setAll(true)} className="view-ok rounded border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-600 hover:bg-silver">Expand all</button>
+              <button onClick={() => setAll(false)} className="view-ok rounded border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-600 hover:bg-silver">Collapse all</button>
             </>
           )}
           <button onClick={() => setShowUpload((v) => !v)} className={`rounded border px-3 py-1 text-sm font-semibold ${showUpload ? "border-navy bg-navy text-white" : "border-navy/30 bg-white text-navy hover:bg-silver"}`}>
             {showUpload ? "Close upload" : "Upload photos"}
           </button>
-          <button onClick={load} className="rounded border border-gray-300 bg-white px-3 py-1 text-sm text-gray-600 hover:bg-silver">Refresh</button>
+          <button onClick={load} className="view-ok rounded border border-gray-300 bg-white px-3 py-1 text-sm text-gray-600 hover:bg-silver">Refresh</button>
         </div>
       </div>
       <p className="mb-4 text-sm text-gray-500">
@@ -354,7 +362,7 @@ export default function RedComet() {
       </div>
 
       {/* filters */}
-      <div className="mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+      <div className="view-ok mb-6 flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
         <select value={statusF} onChange={(e) => setStatusF(e.target.value as "" | Entered)} className={sel}>
           <option value="">Entered or not — all</option>
           <option value="pending">Not yet in Red Comet</option>
@@ -413,7 +421,7 @@ export default function RedComet() {
             })}
           </ol>
           {hiddenDays > 0 && (
-            <button onClick={() => setShowAll(true)} className="mt-6 w-full rounded-xl border border-dashed border-gray-300 bg-white p-3 text-sm font-semibold text-royal hover:bg-silver/60">
+            <button onClick={() => setShowAll(true)} className="view-ok mt-6 w-full rounded-xl border border-dashed border-gray-300 bg-white p-3 text-sm font-semibold text-royal hover:bg-silver/60">
               Show {hiddenDays} earlier {hiddenDays === 1 ? "day" : "days"}
             </button>
           )}
@@ -438,7 +446,7 @@ export default function RedComet() {
       {big && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4" onClick={() => setBig(null)}>
           <img src={big} alt="" className="max-h-full max-w-full rounded-lg shadow-2xl" />
-          <button onClick={() => setBig(null)} className="absolute right-4 top-4 text-2xl text-white/80 hover:text-white" aria-label="Close">✕</button>
+          <button onClick={() => setBig(null)} className="view-ok absolute right-4 top-4 text-2xl text-white/80 hover:text-white" aria-label="Close">✕</button>
         </div>
       )}
     </div>
@@ -505,7 +513,7 @@ function EntryCard({ c, grades, thumbs, onBig, withDay, gradeName, selecting, pi
           return (
             <div key={r.id} className={`group relative h-24 w-24 overflow-hidden rounded-lg border bg-silver ${r.check_status === "flagged" ? "border-2 border-red-500" : r.status === "confirmed" ? "border-emerald-300" : r.status === "rejected" ? "border-gray-200 opacity-50" : "border-amber-300"} ${on ? "ring-4 ring-red-500" : "hover:ring-2 hover:ring-royal"}`}>
               {/* click the photo: open it — or, while a selection is under way, add/remove it */}
-              <button onClick={() => (selecting && can ? onPick(r) : onBig(thumbs[r.path]))} className="block h-full w-full"
+              <button onClick={() => (selecting && can ? onPick(r) : onBig(thumbs[r.path]))} className="view-ok block h-full w-full"
                 title={`#${r.id} · ${BADGE[enteredOf(r.status)].label}${r.check_status === "flagged" ? ` · needs a look (${r.check_label ?? "photo check"})` : ""}${canEdit && r.status === "confirmed" ? " · already entered, cannot be deleted" : ""}`}>
                 <img src={thumbs[r.path]} alt="" loading="lazy" className={`h-full w-full object-cover ${on ? "scale-95" : ""}`} />
               </button>
@@ -527,7 +535,7 @@ function Stat({ label, value, tone, onClick, active }: { label: string; value: n
   const toneCls = tone === "amber" ? "text-amber-700" : tone === "emerald" ? "text-emerald-deep" : tone === "red" ? "text-red-600" : "text-navy";
   const Tag = onClick ? "button" : "div";
   return (
-    <Tag onClick={onClick} className={`rounded-xl border bg-white px-4 py-3 text-left shadow-sm ${active ? "border-royal ring-2 ring-royal/30" : "border-gray-200"} ${onClick ? "hover:bg-silver/50" : ""}`}
+    <Tag onClick={onClick} className={`${onClick ? "view-ok " : ""}rounded-xl border bg-white px-4 py-3 text-left shadow-sm ${active ? "border-royal ring-2 ring-royal/30" : "border-gray-200"} ${onClick ? "hover:bg-silver/50" : ""}`}
       title={onClick ? "Click to show only these" : undefined}>
       <div className="text-[11px] font-bold uppercase tracking-wide text-gray-400">{label}</div>
       <div className={`font-display text-2xl font-semibold ${toneCls}`}>{value}</div>

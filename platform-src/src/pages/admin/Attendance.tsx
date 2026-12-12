@@ -3,23 +3,27 @@
 // one color per grade. Pick a student to see that child's own green / amber /
 // red days. Click a day for who was late or absent. Arrows move through any
 // month. Data comes from the teacher app (phase 26) and, for teachers still on it, the Google Sheet via attendance-sync.gs.
+// 2026-12-12: month, grade and student live in the address (Back keeps them); browsing controls are view-ok
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase, configMissing } from "../../lib/supabase";
 import { todayStr } from "../../lib/dates";
 import { usDate } from "../../lib/format";
 import { type GradeLite, type AttStatus, ATT_STATUS, gradeColor, gradeShort, shiftMonth, monthLabel, monthRange, monthCells, isWeekend } from "../../lib/calendar";
+import { useUrlState } from "../../lib/urlState";
 
 interface Enr { id: string; grade_id: number; grade_name: string | null; student_id: string; students: { first_name: string; last_name: string; student_no: number } }
 interface Att { date: string; status: AttStatus; notes: string | null; enrollment_id: string;
   enrollments: { grade_id: number; student_id: string; students: { first_name: string; last_name: string } } }
 
 export default function Attendance() {
-  const [month, setMonth] = useState(todayStr().slice(0, 7));
+  const [month, setMonth] = useUrlState("month", todayStr().slice(0, 7));
   const [grades, setGrades] = useState<GradeLite[]>([]);
   const [enrs, setEnrs] = useState<Enr[]>([]);
-  const [gradeF, setGradeF] = useState<number | "">("");
-  const [enrF, setEnrF] = useState("");
+  const [gradeRaw, setGradeRaw] = useUrlState("grade");
+  const gradeF: number | "" = gradeRaw === "" ? "" : Number(gradeRaw);
+  const setGradeF = (v: number | "") => setGradeRaw(v === "" ? "" : String(v));
+  const [enrF, setEnrF] = useUrlState("student");
   const [att, setAtt] = useState<Att[]>([]);
   const [day, setDay] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -81,7 +85,7 @@ export default function Attendance() {
     <div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-semibold text-navy">Attendance</h1>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="view-ok flex flex-wrap items-center gap-2">
           <select value={gradeF} onChange={(e) => { setGradeF(e.target.value === "" ? "" : Number(e.target.value)); setEnrF(""); }} className="rounded border border-gray-300 bg-white px-2 py-1 text-sm">
             <option value="">All grades</option>
             {grades.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
@@ -126,7 +130,7 @@ export default function Attendance() {
               const c = byDay[d];
               return (
                 <button key={d} onClick={() => setDay(day === d ? null : d)}
-                  className={`min-h-[8rem] cursor-pointer rounded-lg border p-1.5 text-left align-top transition hover:border-royal ${day === d ? "border-royal ring-2 ring-royal/30" : "border-gray-100"} ${isWeekend(d) ? "bg-silver/40" : "bg-white"} ${d > today ? "opacity-60" : ""}`}>
+                  className={`view-ok min-h-[8rem] cursor-pointer rounded-lg border p-1.5 text-left align-top transition hover:border-royal ${day === d ? "border-royal ring-2 ring-royal/30" : "border-gray-100"} ${isWeekend(d) ? "bg-silver/40" : "bg-white"} ${d > today ? "opacity-60" : ""}`}>
                   <div className={`mb-1 text-xs font-semibold ${d === today ? "inline-block rounded-full bg-navy px-1.5 text-white" : "text-gray-500"}`}>{Number(d.slice(-2))}</div>
                   <div className="flex flex-col gap-1">
                     {c && selEnr && c.mine && (

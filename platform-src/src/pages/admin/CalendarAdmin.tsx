@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase, configMissing } from "../../lib/supabase";
 import { todayStr } from "../../lib/dates";
+import { useUrlState } from "../../lib/urlState";
 
 interface Ev {
   id: string;
@@ -36,7 +37,8 @@ export default function CalendarAdmin() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
   const [msg, setMsg] = useState<string | null>(null);
-  const [month, setMonth] = useState(() => ym(new Date()));
+  // 2026-12-12: the month lives in the address (Back keeps it); month navigation is view-ok
+  const [month, setMonth] = useUrlState("month", ym(new Date()));
 
   async function load() {
     if (configMissing) return;
@@ -139,10 +141,10 @@ export default function CalendarAdmin() {
       <section className="mb-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
           <button onClick={() => { const [y, m] = month.split("-").map(Number); setMonth(ym(new Date(y, m - 2, 1))); }}
-            className="rounded-lg border border-gray-300 px-3 py-1 text-sm hover:bg-silver">←</button>
+            className="view-ok rounded-lg border border-gray-300 px-3 py-1 text-sm hover:bg-silver">←</button>
           <h2 className="font-display text-xl font-semibold text-navy">{monthLabel}</h2>
           <button onClick={() => { const [y, m] = month.split("-").map(Number); setMonth(ym(new Date(y, m, 1))); }}
-            className="rounded-lg border border-gray-300 px-3 py-1 text-sm hover:bg-silver">→</button>
+            className="view-ok rounded-lg border border-gray-300 px-3 py-1 text-sm hover:bg-silver">→</button>
         </div>
         <div className="grid grid-cols-7 gap-1">
           {["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].map((d) => (
@@ -183,7 +185,7 @@ export default function CalendarAdmin() {
           for (let d = 1; d <= days; d++) cells.push(`${m}-${String(d).padStart(2, "0")}`);
           return (
             <button key={m} onClick={() => setMonth(m)}
-              className={`rounded-xl border p-2 text-left shadow-sm transition hover:border-royal ${m === month ? "border-emerald-brand bg-emerald-50" : "border-gray-200 bg-white"}`}>
+              className={`view-ok rounded-xl border p-2 text-left shadow-sm transition hover:border-royal ${m === month ? "border-emerald-brand bg-emerald-50" : "border-gray-200 bg-white"}`}>
               <div className="mb-1 text-center text-xs font-bold text-navy">
                 {new Date(m + "-15").toLocaleDateString("en-US", { month: "short", year: "2-digit" })}
               </div>

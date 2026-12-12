@@ -5,6 +5,8 @@
 // class_updates row, like the Google Form did; the insert fires the admin
 // alert and the parents' evening digest. Photos go to the public
 // `class-updates` bucket; the first is also attachment_url/_thumb.
+// Phase 58 (President 2026-12-12): each box is a formatted text box (bold, italic, sizes, lists);
+// pasted text keeps its formatting and a pasted or dropped picture goes into the text itself.
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
@@ -12,6 +14,7 @@ import { useAuth } from "../../lib/auth";
 import { useRoster, compressImage, todayISO } from "../../lib/teacher";
 import { usDate } from "../../lib/format";
 import SecureImg, { SecureLink } from "../../components/SecureImg";
+import { RichEditor, RichView, toPlain } from "../../components/RichText";
 
 const CLASS_SUBJECTS = ["English", "Mathematics", "Science", "Islamic Education"] as const;
 interface Picked { file: File; url: string }
@@ -23,7 +26,16 @@ const inp = "mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 te
 const addPhotos = (files: FileList | null): Picked[] =>
   Array.from(files ?? []).filter((f) => f.type.startsWith("image/")).map((file) => ({ file, url: URL.createObjectURL(file) }));
 
-/** one subject box: textarea, photo icon (multi), thumbnails, homework date */
+// a picture pasted or dropped into a text box: stored like the photos, linked from the text
+async function uploadInline(f: File): Promise<string | null> {
+  const blob = await compressImage(f);
+  const path = `${todayISO()}/${crypto.randomUUID()}.jpg`;
+  const { error } = await supabase.storage.from("class-updates").upload(path, blob, { contentType: "image/jpeg" });
+  if (error) throw new Error("Picture upload failed: " + error.message);
+  return supabase.storage.from("class-updates").getPublicUrl(path).data.publicUrl;
+}
+
+/** one subject box: formatted text, photo icon (multi), thumbnails, homework date */
 function SubjectBox({ title, box, onChange, accent }: { title: string; box: Box; onChange: (patch: Partial<Box>) => void; accent?: string }) {
   return (
     <div className={`rounded-xl border bg-white p-3 shadow-sm ${accent ?? "border-gray-200"}`}>
@@ -35,7 +47,7 @@ function SubjectBox({ title, box, onChange, accent }: { title: string; box: Box;
           <input type="file" accept="image/*" multiple className="hidden" onChange={(e) => { onChange({ photos: [...box.photos, ...addPhotos(e.target.files)] }); e.target.value = ""; }} />
         </label>
       </div>
-      <textarea value={box.note} onChange={(e) => onChange({ note: e.target.value })} rows={3} placeholder={`What did the class do in ${title} this week?`} className={inp} />
+      <RichEditor value={box.note} onChange={(note) => onChange({ note })} placeholder={`What did the class do in ${title} this week?`} uploadImage={uploadInline} />
       {box.photos.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {box.photos.map((p, i) => (
@@ -109,7 +121,8 @@ export default function Update() {
     const { error } = await supabase.from("class_updates").insert(row);
     if (error) throw new Error(`${subject}: ${error.message}`);
     if (box.due) {
-      await supabase.from("assignments").insert({ ...target, subject, title: box.note.trim().slice(0, 80), instructions: box.note.trim(),
+      const words = toPlain(box.note);
+      await supabase.from("assignments").insert({ ...target, subject, title: words.slice(0, 80), instructions: words,
         due_date: box.due, assigned_date: todayISO(), created_by: session?.user.id ?? null });   // Pacific date, not the UTC default
     }
     if (!ready) box.photos.forEach((p) => URL.revokeObjectURL(p.url));
@@ -118,8 +131,10 @@ export default function Update() {
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setMsg(null);
     if (gradeId === "") return setMsg({ ok: false, text: "Choose a grade first." });
-    const filled = CLASS_SUBJECTS.filter((s) => boxes[s].note.trim().length >= 3);
-    const quranFilled = quran.note.trim().length >= 3;
+    const filled = CLASS_SUBJECTS.filter((s) => toPlain(boxes[s].note).length >= 3 || /<img\b/.test(boxes[s].note));
+    const quranFilled = toPlain(quran.note).length >= 3 || /<img\b/.test(quran.note);
+    const tooLong = [...filled.map((s) => boxes[s].note), ...(quranFilled ? [quran.note] : [])].some((n) => n.length > 8000);
+    if (tooLong) return setMsg({ ok: false, text: "One of the updates is too long. Make it shorter or use less formatting." });
     if (!filled.length && !quranFilled) return setMsg({ ok: false, text: "Write at least one update." });
     if (quranFilled && !quran.enrs.length) return setMsg({ ok: false, text: "Tick at least one student for the Qur'an update." });
     const target = studentEnr ? { grade_id: null, enrollment_id: studentEnr } : { grade_id: gradeId, enrollment_id: null };
@@ -205,7 +220,7 @@ export default function Update() {
               <span className="ml-auto text-gray-400">{usDate(p.update_date)}</span>
               {Date.now() - new Date(p.created_at).getTime() < 86400000 && <button onClick={() => remove(p)} className="text-gray-400">✕</button>}
             </div>
-            <p className="mt-1 whitespace-pre-wrap text-sm text-gray-700">{p.note}</p>
+            <RichView text={p.note} className="mt-1 text-sm text-gray-700" />
             {(p.attachment_urls?.length ?? 0) > 0 && (
               <div className="mt-1.5 flex gap-1.5">{p.attachment_urls!.map((u) => <SecureLink key={u} href={u} target="_blank" rel="noreferrer"><SecureImg src={u} alt="" className="h-12 w-12 rounded-md border border-gray-200 object-cover" /></SecureLink>)}</div>
             )}

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase, configMissing } from "../lib/supabase";
 import { KINDS, kindLabel, ordinal, whenShort, timeShort } from "../lib/behavior";
+import { RichView } from "./RichText";
 
 interface Rep { id: number; kind: string; details: string; occurred_at: string; nth: number | null; policy_step: string | null; school_action: string | null; school_year_id: number | null; created_at: string; approved_at: string | null }
 
@@ -58,7 +59,7 @@ export default function BehaviorCard({ studentId, firstName, yearId }: { student
                   <b className="text-sm text-navy">{whenShort(r.occurred_at)} <span className="font-normal text-gray-500">{timeShort(r.occurred_at)}</span> · {kindLabel(r.kind)}{r.nth ? ` · ${ordinal(r.nth)}` : ""}</b>
                   {isNew(r) && <span className="ml-auto rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700">New</span>}
                 </div>
-                <p className="mt-1 whitespace-pre-wrap text-sm text-gray-700">{r.details}</p>
+                <RichView text={r.details} images={false} className="mt-1 text-sm text-gray-700" />
                 {r.school_action
                   ? <p className="mt-1 text-sm text-gray-500"><b className="text-gray-700">The school:</b> {r.school_action}</p>
                   : r.policy_step && <p className="mt-1 text-sm text-gray-500"><b className="text-gray-700">The policy says:</b> {r.policy_step}</p>}

@@ -24,6 +24,7 @@ import ClassUpdates from "./pages/admin/ClassUpdates";
 import RedComet from "./pages/admin/RedComet";
 import Feedback from "./pages/admin/Feedback";
 import Tasks from "./pages/admin/Tasks";
+import Checklists from "./pages/admin/Checklists";
 import TeacherRequests from "./pages/admin/TeacherRequests";
 import SocialPosts from "./pages/admin/SocialPosts";
 import Volunteers from "./pages/admin/Volunteers";
@@ -113,6 +114,7 @@ export default function App() {
             <Route path="reports/fees" element={<ReportFees />} />
             <Route path="reports/activity" element={<ReportActivity />} />
             <Route path="tasks" element={<Tasks />} />
+            <Route path="checklists" element={<Checklists />} />
             <Route path="teacher-requests" element={<TeacherRequests />} />
             <Route path="social" element={<SocialPosts />} />
             <Route path="parent-activity" element={<ParentActivity />} />

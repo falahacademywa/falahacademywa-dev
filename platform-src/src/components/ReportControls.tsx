@@ -210,6 +210,21 @@ export function Segmented<T extends string>({ value, onChange, options, label }:
 
 /** The active filters as tags you can remove, plus "Clear all". */
 export function FilterTags({ tags }: { tags: { label: string; clear: () => void }[] }) {
+  // "Clear all" (2026-12-12): one tag per redraw, so each clear works from the filters as they are
+  // now. Clearing them all at once from the same snapshot left one of two grades/roles selected.
+  // The router applies a filter change a moment later, so the next tag is cleared only once the
+  // list of tags has actually changed.
+  const [clearing, setClearing] = useState(false);
+  const lastSig = useRef<string | null>(null);
+  const sig = tags.map((t) => t.label).join("|");
+  useEffect(() => {
+    if (!clearing) return;
+    if (!tags.length) { setClearing(false); return; }
+    if (lastSig.current === sig) return;
+    lastSig.current = sig;
+    tags[0].clear();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clearing, sig]);
   if (!tags.length) return null;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -218,7 +233,7 @@ export function FilterTags({ tags }: { tags: { label: string; clear: () => void 
           {t.label} <span aria-hidden>✕</span>
         </button>
       ))}
-      <button type="button" onClick={() => tags.forEach((t) => t.clear())} className="text-xs text-gray-500 hover:text-navy">Clear all</button>
+      <button type="button" onClick={() => { lastSig.current = null; setClearing(true); }} className="text-xs text-gray-500 hover:text-navy">Clear all</button>
     </div>
   );
 }

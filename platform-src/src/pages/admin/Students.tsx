@@ -1,3 +1,4 @@
+// 2026-12-12: filters live in the address (Back keeps them); browsing controls are view-ok
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase, configMissing } from "../../lib/supabase";
@@ -6,6 +7,7 @@ import DocumentsGrid from "../../components/DocumentsGrid";
 import { downloadCsv } from "../../lib/reports";
 import { useAuth } from "../../lib/auth";
 import { needsReview } from "../../components/FormChanges";
+import { useUrlFlag, useUrlNullable, useUrlState } from "../../lib/urlState";
 
 interface StudentRow {
   id: string;
@@ -25,17 +27,22 @@ export default function Students() {
   const { can } = useAuth();
   // What parents changed and the office has not reviewed yet (President 2026-11-23): highlighted rows
   const [review, setReview] = useState<Record<string, string[]>>({});
-  const [reviewOnly, setReviewOnly] = useState(false);
+  const [reviewOnly, setReviewOnly] = useUrlFlag("review");
   const [rows, setRows] = useState<StudentRow[]>([]);
-  const [search, setSearch] = useState("");
-  const [showArchived, setShowArchived] = useState(false);
-  const [gradeFilter, setGradeFilter] = useState<string | null>(null);
-  const [sortKey, setSortKey] = useState<SortKey>("name");
-  const [sortAsc, setSortAsc] = useState(true);
+  const [search, setSearch] = useUrlState("q");
+  const [showArchived, setShowArchived] = useUrlFlag("archived");
+  const [gradeFilter, setGradeFilter] = useUrlNullable("grade");
+  const [sortRaw, setSortKey] = useUrlState("sort", "name");
+  const sortKey = sortRaw as SortKey;
+  const [dir, setDir] = useUrlState("dir", "asc");
+  const sortAsc = dir !== "desc";
+  const setSortAsc = (v: boolean) => setDir(v ? "asc" : "desc");
   const [loading, setLoading] = useState(!configMissing);
   // List or the electronic-forms checklist (TODO #138); ?view=docs opens the checklist (Dashboard tile "Missing forms")
+  // (switching still adds a history step, as before; the other filters in the address are kept)
   const [params, setParams] = useSearchParams();
   const view = params.get("view") === "docs" ? "docs" : "list";
+  const setView = (v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set("view", v); else n.delete("view"); return n; });
 
   useEffect(() => {
     if (configMissing) return;
@@ -109,15 +116,15 @@ export default function Students() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
           <h1 className="font-display text-2xl font-semibold text-navy">Students</h1>
-          <div className="flex rounded-lg border border-gray-300 bg-white p-0.5 text-xs font-semibold">
+          <div className="view-ok flex rounded-lg border border-gray-300 bg-white p-0.5 text-xs font-semibold">
             {(["list", "docs"] as const).map((v) => (
-              <button key={v} onClick={() => setParams(v === "docs" ? { view: "docs" } : {})}
+              <button key={v} onClick={() => setView(v === "docs" ? "docs" : "")}
                 className={`rounded-md px-3 py-1 ${view === v ? "bg-navy text-white" : "text-gray-600 hover:bg-silver"}`}>{v === "list" ? "List" : "Forms"}</button>
             ))}
           </div>
         </div>
         <div className="flex items-center gap-4">
-          <label className={`flex items-center gap-2 text-sm text-gray-600 ${view === "docs" ? "invisible" : ""}`}>
+          <label className={`view-ok flex items-center gap-2 text-sm text-gray-600 ${view === "docs" ? "invisible" : ""}`}>
             <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
             Show archived
           </label>
@@ -128,13 +135,13 @@ export default function Students() {
           )}
           <input
             placeholder="Search name or student ID…"
-            className="w-64 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-royal focus:outline-none"
+            className="view-ok w-64 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-royal focus:outline-none"
             value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
       </div>
 
       {/* Grade tiles (the Forms view draws its own: students missing a form per grade) */}
-      {view === "list" && <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {view === "list" && <div className="view-ok mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {tiles.map(([grade, count]) => (
           <button key={grade} onClick={() => setGradeFilter(gradeFilter === grade ? null : grade)}
             className={`rounded-xl border p-4 text-left shadow-sm transition ${
@@ -157,7 +164,7 @@ export default function Students() {
           <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
             <span><b>{toReview} student{toReview === 1 ? "" : "s"}</b> {toReview === 1 ? "has" : "have"} changes from parents to review (highlighted). Open one to see exactly what changed.</span>
             <button onClick={() => setReviewOnly(!reviewOnly)}
-              className="ml-auto rounded-full border border-amber-400 bg-white px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100">
+              className="view-ok ml-auto rounded-full border border-amber-400 bg-white px-3 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100">
               {reviewOnly ? "Show all students" : "Show only these"}
             </button>
           </div>

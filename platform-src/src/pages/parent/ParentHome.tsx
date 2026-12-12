@@ -10,12 +10,13 @@ import { usDate } from "../../lib/format";
 import { StudentFormDialog, formStatus, missingForms, FORM_TITLE, FORM_DOC_TYPE, MEDICAL_COLS, CONSENT_COLS } from "../../components/StudentForms";
 import type { FormKind, MedicalRow, ConsentRow } from "../../components/StudentForms";
 import MeetingCard from "../../components/MeetingCard";
-import ParentFeed, { type FeedItem } from "../../components/ParentFeed";
+import ParentFeed, { type FeedItem, type FeedJump } from "../../components/ParentFeed";
 import { useLiveNotifications, prependUnique } from "../../lib/liveNotifications";
 import SecureImg, { SecureLink } from "../../components/SecureImg";
 import ProgressCard from "../../components/ProgressCard";
 import BehaviorCard from "../../components/BehaviorCard";
 import { InstallHint } from "../../components/InstallApp";
+import { RichView } from "../../components/RichText";
 
 interface Child {
   student_id: string;
@@ -61,7 +62,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "calendar", label: "Calendar", icon: "M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" },
   { key: "profile", label: "Profile", icon: "M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" },
 ];
-interface Ann { id: string; title: string; content: string; category: string; status: string; is_pinned: boolean; requires_ack: boolean; publish_date: string | null; announcement_acks: { parent_id: string }[] }
+interface Ann { id: string; title: string; content: string; category: string; status: string; is_pinned: boolean; requires_ack: boolean; publish_date: string | null; top_until?: string | null; announcement_acks: { parent_id: string }[] }
 
 export default function ParentHome() {
   const { profile, session, signOut } = useAuth();
@@ -88,7 +89,10 @@ export default function ParentHome() {
   const [calOpen, setCalOpen] = useState(true);   // the Progress tab shows the month at once
   const [asgs, setAsgs] = useState<Asg[]>([]);
   const [updates, setUpdates] = useState<Update[]>([]);
-  const [feeSummary, setFeeSummary] = useState<{ due: number; anyStarted: boolean; futureStart: string | null; hasPaidPlans: boolean } | null>(null);
+  // due = everything not yet paid through this month; late = the part past its due day (the 5th) — phase 58
+  const [feeSummary, setFeeSummary] = useState<{ due: number; late: number; anyStarted: boolean; futureStart: string | null; hasPaidPlans: boolean } | null>(null);
+  const [feedJump, setFeedJump] = useState<FeedJump | null>(null);
+  const [flashAsg, setFlashAsg] = useState<string | null>(null);
   const [payOpen, setPayOpen] = useState(false);
   const [calPast, setCalPast] = useState(false);   // Calendar tab: months already over are folded away
   const [allEvents, setAllEvents] = useState<Ev[] | null>(null);
@@ -172,7 +176,8 @@ export default function ParentHome() {
         const today = new Date();
         const todayIso = todayStr();
         const curKey = todayIso.slice(0, 7);
-        let due = 0, anyStarted = false, hasPaidPlans = false;
+        let due = 0, late = 0, anyStarted = false, hasPaidPlans = false;
+        const pastDueDay = today.getDate() > 5;   // tuition is due by the 5th
         let futureStart: string | null = null;
         ((data as any[]) ?? []).forEach((p) => {
           const amt = Number(p.total_amount);
@@ -189,11 +194,11 @@ export default function ParentHome() {
           while (true) {
             const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
             if (key > curKey) break;
-            if (!paidMonths.has(key)) due += amt;
+            if (!paidMonths.has(key)) { due += amt; if (key < curKey || pastDueDay) late += amt; }
             d.setMonth(d.getMonth() + 1);
           }
         });
-        setFeeSummary({ due, anyStarted, futureStart, hasPaidPlans });
+        setFeeSummary({ due, late, anyStarted, futureStart, hasPaidPlans });
       });
   }, [children]);
 
@@ -208,7 +213,7 @@ export default function ParentHome() {
         supabase.from("calendar_events").select("id, title, event_type, start_date, end_date, location, rsvp_enabled")
           .gte("start_date", today).order("start_date").limit(6),
         supabase.from("announcements")
-          .select("id, title, content, category, status, is_pinned, requires_ack, publish_date, announcement_acks ( parent_id )")
+          .select("id, title, content, category, status, is_pinned, requires_ack, publish_date, top_until, announcement_acks ( parent_id )")
           .in("status", ["published", "archived"])   // archived = "Old announcements" (this school year; phase 34)
           .order("is_pinned", { ascending: false })
           .order("publish_date", { ascending: false })
@@ -268,8 +273,47 @@ export default function ParentHome() {
     track("open_notification", n.title.slice(0, 40));
     if (behaviorLink(n)) { nav(behaviorLink(n)!); window.scrollTo(0, 0); return; }   // Progress → Behavior, that notice
     if (isFeeNotif(n)) { goTab("fees"); return; }   // "Payment received" and other fee notices
+    // Phase 58 (President 2026-12-12): open the item the notice is about
+    const t = n.title;
+    if (/^(Attendance alert|Late arrivals)/i.test(t)) {          // Progress → attendance, calendar open
+      setCalOpen(true); goTab("progress"); window.scrollTo(0, 0); return;
+    }
+    const asg = t.match(/^New assignment: (.+)$/i);
+    if (asg) {                                                    // Progress → Assignments, that one highlighted
+      const a = asgs.find((x) => x.title.trim() === asg[1].trim());
+      goTab("progress");
+      if (a) { setFlashAsg(a.id); window.setTimeout(() => setFlashAsg((f) => (f === a.id ? null : f)), 3000); }
+      window.setTimeout(() => document.getElementById(a ? "asg-" + a.id : "assignments")?.scrollIntoView({ behavior: "smooth", block: "center" }), 150);
+      return;
+    }
+    if (/^Parent-teacher meeting/i.test(t)) {                     // Home → the meeting card
+      goTab("home");
+      window.setTimeout(() => document.getElementById("meeting")?.scrollIntoView({ behavior: "smooth", block: "start" }), 120);
+      return;
+    }
+    if (/^(New class updates|Qur'an update)/i.test(t)) {          // Home → Feed, class updates, that day's first
+      goTab("home");
+      const day = new Date(n.created_at).toLocaleDateString("en-CA");
+      const u = updates.find((x) => x.update_date <= day);
+      setFeedJump({ kind: "update", key: u ? "u" + u.id : undefined, n: Date.now() });
+      return;
+    }
+    if (n.link_path && n.link_path.startsWith("/parent/")) { nav(n.link_path); window.scrollTo(0, 0); return; }
     goTab("home");
     window.setTimeout(() => document.getElementById("feed")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+  }
+  // Where a notice leads, as the words on its link in the Feed (null = it only informs)
+  function notifTarget(n: Notif): string | null {
+    const t = n.title;
+    if (receiptNo(t)) return "Open the receipt";
+    if (behaviorLink(n)) return "See it in Progress";
+    if (isFeeNotif(n)) return "See fees";
+    if (/^(Attendance alert|Late arrivals)/i.test(t)) return "See attendance";
+    if (/^New assignment: /i.test(t)) return "See the assignment";
+    if (/^Parent-teacher meeting/i.test(t)) return "See the meeting notes";
+    if (/^(New class updates|Qur'an update)/i.test(t)) return "See the class update";
+    if (n.link_path && n.link_path.startsWith("/parent/")) return "Open";
+    return null;
   }
   function isFeeNotif(n: Notif) { return /payment|tuition|\bfees?\b/i.test(n.title); }
   // A behavior notice (phase 54) links to /parent/progress?b=<id>: the bell, the Feed and the phone
@@ -651,13 +695,12 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
       ? { ...x, announcement_acks: [...x.announcement_acks, { parent_id: session.user.id }] } : x));
   }
 
-  function annItem(a: Ann, old: boolean) {
+  function annItem(a: Ann, _old: boolean) {
     const acked = a.announcement_acks.some((x) => x.parent_id === session?.user.id);
     return (
       <div key={a.id}>
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-navy/10 px-2.5 py-0.5 text-xs font-semibold text-navy">📣 Announcement</span>
-          {a.is_pinned && !old && <span title="Pinned">📌</span>}
           <span className="font-semibold text-navy">{a.title}</span>
           <span className="rounded-full bg-silver px-2.5 py-0.5 text-xs text-gray-500">{a.category}</span>
           <span className="ml-auto text-xs text-gray-400">
@@ -695,7 +738,7 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
           {new Date(u.update_date + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}
         </span>
       </div>
-      <p className="mt-1.5 whitespace-pre-wrap text-sm text-gray-700">{u.note}</p>
+      <RichView text={u.note} className="mt-1.5 text-sm text-gray-700" />
       {(u.attachment_urls?.length ?? 0) > 1 && (
         <div className="mt-2 flex flex-wrap gap-2">
           {u.attachment_urls!.map((src) => (
@@ -722,10 +765,24 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
   // phase 46: the parent feed — announcements (current and this year's old ones), the active
   // child's class updates, and notices that are not just the copy of an announcement
   const annTitles = new Set(anns.flatMap((a) => [a.title, "EMERGENCY: " + a.title]));
+  // Phase 58 (President 2026-12-12): an announcement stays on top of the Feed until this parent
+  // acknowledges it, or until its "keep on top until" day passes (empty = 7 days after publishing);
+  // then it drops into the Feed by date. One without Acknowledge follows the same day.
+  function onTop(a: Ann) {
+    if (a.status === "archived") return false;
+    if (a.requires_ack && a.announcement_acks.some((x) => x.parent_id === session?.user.id)) return false;
+    let until = a.top_until ?? null;
+    if (!until) {
+      if (!a.publish_date) return false;
+      const d = new Date(a.publish_date); d.setDate(d.getDate() + 7);
+      until = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+    return todayStr() <= until;
+  }
   const feedItems: FeedItem[] = [
     ...anns.map((a) => ({
       key: "a" + a.id, kind: "announcement" as const, date: a.publish_date ?? "",
-      top: a.status !== "archived" && (a.is_pinned || (a.requires_ack && !a.announcement_acks.some((x) => x.parent_id === session?.user.id))),
+      top: onTop(a),
       text: `${a.title} ${a.content} ${a.category} announcement`, node: annItem(a, a.status === "archived"),
     })),
     ...updates.map((u) => ({
@@ -735,6 +792,7 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
     ...notifs.filter((n) => !(n.link_path === "/parent" && annTitles.has(n.title))).map((n) => ({
       key: "n" + n.id, kind: "notice" as const, date: n.created_at,
       text: `${n.title} ${n.message} notice`,
+      open: notifTarget(n) ? () => openNotif(n) : undefined,
       node: (
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -744,7 +802,7 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
             <span className="ml-auto text-xs text-gray-400">{new Date(n.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
           </div>
           <p className="mt-1 whitespace-pre-wrap text-sm text-gray-600">{n.message}</p>
-          {behaviorLink(n) && <button type="button" onClick={() => openNotif(n)} className="mt-1 text-sm font-semibold text-royal">See it in Progress →</button>}
+          {notifTarget(n) && <span className="mt-1 inline-block text-sm font-semibold text-royal">{notifTarget(n)} →</span>}
         </div>
       ),
     })),
@@ -870,15 +928,16 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
           </div>
         )}
 
-        {/* HOME: fees due (only when something is owed), the parent-teacher meeting, the Feed */}
+        {/* HOME: the late-fee note (only when a month is unpaid after the 5th; gone once it is paid —
+            President 2026-12-12), the parent-teacher meeting, the Feed */}
         {tab === "home" && (
           <>
-        {feeSummary && feeSummary.due > 0 && (
+        {feeSummary && feeSummary.late > 0 && (
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-5 py-3">
             <span className="text-sm font-semibold text-red-700">
-              Fees due: <span className="font-display text-lg">${feeSummary.due.toFixed(0)}</span>
+              Late fees: <span className="font-display text-lg">${feeSummary.late.toFixed(0)}</span>
             </span>
-            <span className="text-xs text-red-600">Due by the 5th of the month.</span>
+            <span className="text-xs text-red-600">Tuition is due by the 5th of each month.</span>
             <div className="ml-auto flex gap-2">
               <button onClick={() => goTab("fees")}
                 className="rounded-full border border-red-300 bg-white px-4 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100">
@@ -892,10 +951,10 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
           </div>
         )}
         {/* Parent-teacher meeting: booked time, then the teachers' remarks (phase 33) */}
-        <MeetingCard studentId={active?.student_id} firstName={active?.students.first_name} />
+        <div id="meeting" className="scroll-mt-4"><MeetingCard studentId={active?.student_id} firstName={active?.students.first_name} /></div>
         {/* Feed (phase 46): announcements, class updates and notices — newest first, with search */}
         <div id="feed" className="scroll-mt-4">
-        <ParentFeed items={feedItems} title={`Feed${active ? ` — ${active.students.first_name}` : ""}`}
+        <ParentFeed items={feedItems} jump={feedJump} title={`Feed${active ? ` — ${active.students.first_name}` : ""}`}
           empty={configMissing ? "" : "No announcements or class updates yet."} />
         </div>
           </>
@@ -966,7 +1025,7 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
 
         {/* Assignments */}
         {asgs.length > 0 && (
-          <section className="rounded-xl bg-white p-5 shadow-sm">
+          <section id="assignments" className="scroll-mt-4 rounded-xl bg-white p-5 shadow-sm">
             <h2 className="mb-3 font-display text-lg font-semibold text-navy">
               Assignments{active ? ` — ${active.students.first_name}` : ""}
             </h2>
@@ -974,7 +1033,7 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
               {asgs.map((a) => {
                 const overdue = a.due_date && a.due_date < todayStr();
                 return (
-                  <div key={a.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-silver/60 px-3 py-2 text-sm">
+                  <div key={a.id} id={"asg-" + a.id} className={`flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm transition ${flashAsg === a.id ? "bg-sky-50 ring-2 ring-sky-300" : "bg-silver/60"}`}>
                     <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-navy">{a.subject}</span>
                     <span className="font-semibold text-gray-800">{a.title}</span>
                     {a.due_date && (

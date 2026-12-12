@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase, configMissing } from "../../lib/supabase";
 import { usPhone } from "../../lib/format";
+import { useUrlState } from "../../lib/urlState";
 
 interface GuardianRow {
   id: string;
@@ -33,9 +34,13 @@ export default function Parents() {
   const [guardians, setGuardians] = useState<GuardianRow[]>([]);
   const [accounts, setAccounts] = useState<ParentAccount[]>([]);
   const [students, setStudents] = useState<StudentOpt[]>([]);
-  const [search, setSearch] = useState("");
-  const [sortKey, setSortKey] = useState<SortKey>("name");
-  const [sortAsc, setSortAsc] = useState(true);
+  // 2026-12-12: search and sort live in the address (Back keeps them); browsing controls are view-ok
+  const [search, setSearch] = useUrlState("q");
+  const [sortRaw, setSortKey] = useUrlState("sort", "name");
+  const sortKey = sortRaw as SortKey;
+  const [dir, setDir] = useUrlState("dir", "asc");
+  const sortAsc = dir !== "desc";
+  const setSortAsc = (v: boolean) => setDir(v ? "asc" : "desc");
   const [linking, setLinking] = useState<string | null>(null);
   const [addrMap, setAddrMap] = useState<Record<string, string>>({});
   const [loginMap, setLoginMap] = useState<Record<string, string>>({});
@@ -155,7 +160,7 @@ export default function Parents() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-semibold text-navy">Parents</h1>
         <input placeholder="Search parent, email, or child…"
-          className="w-72 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-royal focus:outline-none"
+          className="view-ok w-72 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-royal focus:outline-none"
           value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
       {msg && <div className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">{msg}</div>}

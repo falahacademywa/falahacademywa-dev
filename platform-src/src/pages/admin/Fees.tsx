@@ -8,6 +8,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 // List filters (President 2026-12-10): this month's state and grade, kept in the URL
 // (/admin/fees?show=unpaid&grade=KG) so a reload or the Back button keeps them.
+// 2026-12-12: the filter chips, "Clear filters" and "Show everyone" are view-ok (usable with view-only access)
 type FeeState = "paid" | "unpaid" | "waived" | "nofee" | "later";
 const STATE_CHIPS: { key: FeeState; label: string; on: string; dot: string }[] = [
   { key: "paid",   label: "Paid this month", on: "border-green-600 bg-green-600 text-white", dot: "bg-green-500" },
@@ -395,7 +396,7 @@ export default function Fees() {
       )}
 
       {plans.length > 0 && (
-        <div className="mb-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+        <div className="view-ok mb-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
           <div className="flex flex-wrap items-center gap-2">
             <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-gray-400">Show</span>
             <button onClick={() => setFilter("show", null)}
@@ -616,7 +617,7 @@ export default function Fees() {
         {plans.length > 0 && !shown.length && (
           <p className="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-400">
             No student matches this filter.{" "}
-            <button onClick={() => setSp(new URLSearchParams(), { replace: true })} className="font-semibold text-royal hover:underline">Show everyone</button>
+            <button onClick={() => setSp(new URLSearchParams(), { replace: true })} className="view-ok font-semibold text-royal hover:underline">Show everyone</button>
           </p>
         )}
         {!configMissing && !plans.length && (

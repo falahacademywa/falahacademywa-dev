@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import {
   type LucideIcon, LayoutDashboard, FileText, GraduationCap, School, ClipboardCheck, Wallet, Notebook, BookOpen,
   Users, UserRound, Presentation, Briefcase, IdCard, ClipboardList, HandHeart, Rocket, Images, Inbox, Megaphone,
-  Share2, CalendarDays, MessageSquare, BarChart3, Banknote, Activity, ListChecks, Settings, ChevronDown, ChevronRight, HandCoins,
+  Share2, CalendarDays, MessageSquare, BarChart3, Banknote, Activity, ListChecks, CheckSquare, Settings, ChevronDown, ChevronRight, HandCoins,
   PanelLeftClose, PanelLeftOpen, ChevronsLeft, Menu, LogOut, ArrowLeftRight, Flag,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
@@ -61,6 +61,7 @@ const nav: Entry[] = [
 ];
 const bottomNav: Item[] = [
   { to: "/admin/tasks", label: "Tasks", module: "tasks", icon: ListChecks },
+  { to: "/admin/checklists", label: "Checklists", module: "checklists", icon: CheckSquare },   // phase 58
   { to: "/admin/settings", label: "Settings", module: "settings", icon: Settings },
 ];
 

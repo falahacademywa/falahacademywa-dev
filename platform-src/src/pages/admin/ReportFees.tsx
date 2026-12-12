@@ -2,9 +2,11 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { configMissing } from "../../lib/supabase";
 import { rpcAll, presetRange, periodKey, periodLabel, downloadCsv, money, pct, type Preset, type Period } from "../../lib/reports";
 import { DateMenu, MultiSelect, StudentSelect, Segmented, FilterTags, Tile, DrillRow } from "../../components/ReportControls";
+import { useUrlState } from "../../lib/urlState";
 
 // Reports → Fees (phase 42, President 2026-11-10): one line per student per month — billed,
 // paid, waived, still due and how it was paid — drilled school → grade → student → month / year.
+// 2026-12-12: filters live in the address (Back keeps them); browsing controls are view-ok
 interface Row { month: string; student_id: string; student: string; student_no: number; grade: string; grade_order: number;
   due: number; paid: number; waived: number; balance: number; status: Status; last_payment: string | null; methods: string | null }
 type Status = "paid" | "paid_late" | "partial" | "unpaid" | "waived" | "not_due";
@@ -20,11 +22,31 @@ const sum = (rs: Row[]) => rs.reduce((t, r) => ({ due: t.due + Number(r.due), pa
 const MONTH_PRESETS: [Preset, string][] = [["month", "This month"], ["lastmonth", "Last month"], ["3months", "Last 3 months"], ["year", "School year"], ["custom", "Custom"]];
 
 export default function ReportFees() {
-  const [range, setRange] = useState<{ preset: Preset; from: string; to: string }>({ preset: "year", ...presetRange("year") });
-  const [period, setPeriod] = useState<Period>("month");
-  const [grades, setGrades] = useState<string[]>([]);
-  const [statuses, setStatuses] = useState<Status[]>([]);
-  const [student, setStudent] = useState("");
+  // dates: ?range=<preset>, plus ?from=&to= for custom months; grades and statuses comma-separated
+  const [presetRaw, setPreset] = useUrlState("range", "year");
+  const [fromRaw, setFrom] = useUrlState("from");
+  const [toRaw, setTo] = useUrlState("to");
+  const range = useMemo(() => {
+    const preset = presetRaw as Preset;
+    if (preset !== "custom") return { preset, ...presetRange(preset) };
+    const def = presetRange("year");
+    return { preset, from: fromRaw || def.from, to: toRaw || def.to };
+  }, [presetRaw, fromRaw, toRaw]);
+  const setRange = (v: { preset: Preset; from: string; to: string }) => {
+    setPreset(v.preset);
+    setFrom(v.preset === "custom" ? v.from : "");
+    setTo(v.preset === "custom" ? v.to : "");
+  };
+  const [periodRaw, setPeriodRaw] = useUrlState("by", "month");
+  const period = periodRaw as Period;
+  const setPeriod = (v: Period) => setPeriodRaw(v);
+  const [gradeRaw, setGradeRaw] = useUrlState("grade");
+  const grades = useMemo(() => (gradeRaw ? gradeRaw.split(",") : []), [gradeRaw]);
+  const setGrades = (v: string[]) => setGradeRaw(v.join(","));
+  const [statusRaw, setStatusRaw] = useUrlState("status");
+  const statuses = useMemo(() => (statusRaw ? statusRaw.split(",") as Status[] : []), [statusRaw]);
+  const setStatuses = (v: Status[]) => setStatusRaw(v.join(","));
+  const [student, setStudent] = useUrlState("student");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -94,7 +116,7 @@ export default function ReportFees() {
       </div>
       <p className="mb-4 text-sm text-gray-500">Monthly tuition per student. Tuition is due by the 5th: fully paid after the 5th counts as "paid late". Click a grade, then a student.</p>
 
-      <div className="mb-4">
+      <div className="view-ok mb-4">
         <div className="flex flex-wrap items-center gap-2">
           <DateMenu {...range} onChange={setRange} presets={MONTH_PRESETS} monthOnly />
           <MultiSelect label="Grade" options={gradeOpts} value={grades} onChange={(v) => { setGrades(v); setStudent(""); }} />

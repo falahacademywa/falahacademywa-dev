@@ -31,6 +31,19 @@ body {
   opacity: 0.55;
 }
 .view-only a { pointer-events: auto; opacity: 1; }
+/* 2026-12-12 (President: "Admin cannot go back to previous months in class update calendar"):
+   controls that only change what is shown — month arrows, filters, search, tabs, sort, "show more" —
+   carry class "view-ok" (on themselves or on a wrapper) and keep working in view-only mode.
+   (!important: the build merges the rule above into one :is() that would otherwise outrank this one) */
+.view-only .view-ok:is(button, input, select, textarea),
+.view-only .view-ok :is(button, input, select, textarea) { pointer-events: auto !important; opacity: 1 !important; }
+
+/* phase 58: formatted text box (components/RichText.tsx) */
+.rt-editor:empty::before { content: attr(data-placeholder); color: #9ca3af; pointer-events: none; }
+.rt-editor .rt-sm { font-size: 0.75rem; }
+.rt-editor .rt-lg { font-size: 1.125rem; }
+.rt-editor .rt-xl { font-size: 1.25rem; }
+.rt-editor p { min-height: 1em; }
 
 /* phase 46: the admin menu scrolls as one piece; a slim, faint scrollbar only when it really overflows */
 .sidebar-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent; }

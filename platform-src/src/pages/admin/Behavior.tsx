@@ -12,6 +12,8 @@ import { supabase, configMissing } from "../../lib/supabase";
 import { useAuth } from "../../lib/auth";
 import { KINDS, ACTIONS, kindLabel, kindIcon, ordinal, whenShort, timeShort, type BehaviorKind } from "../../lib/behavior";
 import BehaviorForm, { type BehaviorChild } from "../../components/BehaviorForm";
+import { RichEditor, RichView, toPlain } from "../../components/RichText";
+import { useUrlFlag, useUrlState } from "../../lib/urlState";
 
 interface Row {
   id: number; student_id: string; first_name: string; last_name: string; grade_name: string | null; kind: BehaviorKind;
@@ -40,10 +42,12 @@ export default function Behavior() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
-  const [q, setQ] = useState("");
-  const [kindF, setKindF] = useState<"" | BehaviorKind>("");
-  const [monthF, setMonthF] = useState("");
-  const [onlyWaiting, setOnlyWaiting] = useState(false);
+  // 2026-12-12: filters live in the address (Back keeps them)
+  const [q, setQ] = useUrlState("q");
+  const [kindRaw, setKindF] = useUrlState("kind");
+  const kindF = kindRaw as "" | BehaviorKind;
+  const [monthF, setMonthF] = useUrlState("month");
+  const [onlyWaiting, setOnlyWaiting] = useUrlFlag("waiting");
   const [sp, setSp] = useSearchParams();
   const openId = Number(sp.get("id")) || null;
   const [adding, setAdding] = useState(false);
@@ -65,11 +69,11 @@ export default function Behavior() {
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return rows.filter((r) => (!onlyWaiting || !r.approved_at) && (!kindF || r.kind === kindF) && (!monthF || monthKey(r.occurred_at) === monthF)
-      && (!t || `${r.first_name} ${r.last_name} ${r.details} ${r.reporter_name ?? ""}`.toLowerCase().includes(t)))
+      && (!t || `${r.first_name} ${r.last_name} ${toPlain(r.details)} ${r.reporter_name ?? ""}`.toLowerCase().includes(t)))
       .sort((a, b) => Number(!!a.approved_at) - Number(!!b.approved_at));   // waiting first, then newest (the list comes newest first)
   }, [rows, q, kindF, monthF, onlyWaiting]);
   const open = rows.find((r) => r.id === openId) ?? null;
-  const setOpen = (id: number | null) => { const n = new URLSearchParams(sp); if (id) n.set("id", String(id)); else n.delete("id"); setSp(n, { replace: true }); };
+  const setOpen = (id: number | null) => { const n = new URLSearchParams(window.location.hash.split("?")[1] ?? ""); if (id) n.set("id", String(id)); else n.delete("id"); setSp(n, { replace: true }); };
 
   return (
     <div>
@@ -77,7 +81,7 @@ export default function Behavior() {
         <h1 className="font-display text-2xl font-semibold text-navy">Behavior</h1>
         {waiting > 0 && (
           <button onClick={() => setOnlyWaiting(!onlyWaiting)}
-            className={`rounded-full px-3 py-1 text-xs font-bold ${onlyWaiting ? "bg-amber-600 text-white" : "bg-amber-100 text-amber-800"}`}>
+            className={`view-ok rounded-full px-3 py-1 text-xs font-bold ${onlyWaiting ? "bg-amber-600 text-white" : "bg-amber-100 text-amber-800"}`}>
             {waiting} waiting for a check{onlyWaiting ? " ✕" : ""}
           </button>
         )}
@@ -87,7 +91,7 @@ export default function Behavior() {
       {err && <div className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{err}</div>}
 
       <section className="rounded-xl bg-white p-4 shadow-sm">
-        <div className="mb-3 flex flex-wrap gap-2">
+        <div className="view-ok mb-3 flex flex-wrap gap-2">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 Search a child, words, teacher…"
             className="w-64 rounded-lg border border-gray-300 px-3 py-1.5 text-sm" />
           <select value={kindF} onChange={(e) => setKindF(e.target.value as "" | BehaviorKind)} className="rounded-lg border border-gray-300 px-2 py-1.5 text-sm">
@@ -163,7 +167,7 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
   });
 
   async function save() {
-    if (editing && !details.trim()) return setMsg("Write a few words about what happened.");
+    if (editing && !toPlain(details)) return setMsg("Write a few words about what happened.");
     setBusy(true); setMsg(null);
     const { error } = await supabase.rpc("behavior_update", args());
     setBusy(false);
@@ -171,7 +175,7 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
     setEditMode(false); setMsg("Saved ✓"); onChanged();
   }
   async function send() {
-    if (!details.trim()) return setMsg("Write a few words about what happened.");
+    if (!toPlain(details)) return setMsg("Write a few words about what happened.");
     setBusy(true); setMsg(null);
     const { data, error } = await supabase.rpc("behavior_approve", args());
     setBusy(false);
@@ -211,7 +215,7 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
               <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">{kindIcon(row.kind)} {kindLabel(row.kind)}</span>
               {row.nth && <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-bold text-gray-600">{ordinal(row.nth)} this school year</span>}
             </div>
-            <div className="mt-2 whitespace-pre-wrap rounded-lg bg-silver px-3 py-2 text-sm">{row.details}</div>
+            <RichView text={row.details} images={false} className="mt-2 rounded-lg bg-silver px-3 py-2 text-sm" />
           </>
         ) : (
           <div className="mt-3 space-y-2">
@@ -225,7 +229,7 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
             {row.nth && kind === row.kind && <p className="text-xs text-gray-500">{ordinal(row.nth)} {kindLabel(row.kind).toLowerCase()} this school year</p>}
             <div>
               <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">{waiting ? "What the parents will read" : "What the parents read"} <span className="font-semibold normal-case tracking-normal">(as sent; change them if needed)</span></p>
-              <textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={4} maxLength={2000} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <RichEditor value={details} onChange={setDetails} minHeight="5rem" />
             </div>
             <div className="flex items-center gap-2">
               <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400">When it happened</p>

@@ -2,9 +2,11 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { configMissing } from "../../lib/supabase";
 import { rpcAll, presetRange, periodKey, periodLabel, downloadCsv, pct, PRESETS, type Preset, type Period } from "../../lib/reports";
 import { DateMenu, MultiSelect, StudentSelect, Segmented, FilterTags, Tile, DrillRow } from "../../components/ReportControls";
+import { useUrlState } from "../../lib/urlState";
 
 // Reports → Attendance (phase 42, President 2026-11-10): drill down school → grade → student →
 // day / month / year, filtered by grade, student, status and a date range, with totals everywhere.
+// 2026-12-12: filters live in the address (Back keeps them); browsing controls are view-ok
 interface Mark { att_date: string; status: "present" | "late" | "absent"; enrollment_id: string; student_id: string; student: string; student_no: number; grade: string; grade_order: number }
 type Status = Mark["status"];
 const STATUS: { key: Status; label: string; cls: string }[] = [
@@ -20,11 +22,31 @@ const tally = (ms: Mark[]): Tally => {
 };
 
 export default function ReportAttendance() {
-  const [range, setRange] = useState<{ preset: Preset; from: string; to: string }>({ preset: "month", ...presetRange("month") });
-  const [period, setPeriod] = useState<Period>("month");
-  const [grades, setGrades] = useState<string[]>([]);
-  const [statuses, setStatuses] = useState<Status[]>([]);
-  const [student, setStudent] = useState("");
+  // dates: ?range=<preset>, plus ?from=&to= for custom dates; grades and statuses comma-separated
+  const [presetRaw, setPreset] = useUrlState("range", "month");
+  const [fromRaw, setFrom] = useUrlState("from");
+  const [toRaw, setTo] = useUrlState("to");
+  const range = useMemo(() => {
+    const preset = presetRaw as Preset;
+    if (preset !== "custom") return { preset, ...presetRange(preset) };
+    const def = presetRange("month");
+    return { preset, from: fromRaw || def.from, to: toRaw || def.to };
+  }, [presetRaw, fromRaw, toRaw]);
+  const setRange = (v: { preset: Preset; from: string; to: string }) => {
+    setPreset(v.preset);
+    setFrom(v.preset === "custom" ? v.from : "");
+    setTo(v.preset === "custom" ? v.to : "");
+  };
+  const [periodRaw, setPeriodRaw] = useUrlState("by", "month");
+  const period = periodRaw as Period;
+  const setPeriod = (v: Period) => setPeriodRaw(v);
+  const [gradeRaw, setGradeRaw] = useUrlState("grade");
+  const grades = useMemo(() => (gradeRaw ? gradeRaw.split(",") : []), [gradeRaw]);
+  const setGrades = (v: string[]) => setGradeRaw(v.join(","));
+  const [statusRaw, setStatusRaw] = useUrlState("status");
+  const statuses = useMemo(() => (statusRaw ? statusRaw.split(",") as Status[] : []), [statusRaw]);
+  const setStatuses = (v: Status[]) => setStatusRaw(v.join(","));
+  const [student, setStudent] = useUrlState("student");
   const [rows, setRows] = useState<Mark[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -98,7 +120,7 @@ export default function ReportAttendance() {
       </div>
       <p className="mb-4 text-sm text-gray-500">Click a grade to see its students, a student to see the {period === "day" ? "days" : period === "month" ? "months" : "years"}. "Attended" counts present and late.</p>
 
-      <div className="mb-4">
+      <div className="view-ok mb-4">
         <div className="flex flex-wrap items-center gap-2">
           <DateMenu {...range} onChange={setRange} />
           <MultiSelect label="Grade" options={gradeOpts} value={grades} onChange={(v) => { setGrades(v); setStudent(""); }} />

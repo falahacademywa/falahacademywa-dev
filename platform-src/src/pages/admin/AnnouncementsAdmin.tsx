@@ -3,6 +3,14 @@ import { supabase, configMissing } from "../../lib/supabase";
 import { useAuth } from "../../lib/auth";
 import OldAnnouncements from "../../components/OldAnnouncements";
 import { queueAnnouncement } from "../../lib/social";
+import { todayStr } from "../../lib/dates";
+
+// Phase 58 (President 2026-12-12): on the parents' Feed an announcement stays on top until the parent
+// acknowledges it or its "Keep on top until" day passes (empty = 7 days after publishing); then it
+// drops into the Feed by date. That date replaces the old Pin, which no longer decides the top.
+const plus7 = (iso: string) => { const d = new Date(iso); d.setDate(d.getDate() + 7); return d.toLocaleDateString("en-CA"); };
+const topUntil = (a: { top_until: string | null; publish_date: string | null }) => a.top_until ?? (a.publish_date ? plus7(a.publish_date) : null);
+const shortDay = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
 interface Ann {
   id: string;
@@ -15,6 +23,7 @@ interface Ann {
   requires_ack: boolean;
   status: string;
   publish_date: string | null;
+  top_until: string | null;
   archived_at: string | null;
   created_at: string;
   announcement_acks: { parent_id: string }[];
@@ -30,7 +39,7 @@ const catStyles: Record<string, string> = {
   event: "bg-purple-100 text-purple-700",
 };
 
-const emptyForm = { title: "", content: "", category: "general", grade_id: "", is_pinned: false, requires_ack: false, social: false };
+const emptyForm = { title: "", content: "", category: "general", grade_id: "", top_until: "", requires_ack: false, social: false };
 
 export default function AnnouncementsAdmin() {
   const { profile, can } = useAuth();
@@ -48,7 +57,6 @@ export default function AnnouncementsAdmin() {
     const [{ data }, { data: g }] = await Promise.all([
       supabase.from("announcements")
         .select("*, grades ( name ), announcement_acks ( parent_id )")
-        .order("is_pinned", { ascending: false })
         .order("created_at", { ascending: false }),
       supabase.from("grades").select("id, name").eq("is_active", true).order("level_order"),
     ]);
@@ -64,7 +72,7 @@ export default function AnnouncementsAdmin() {
       content: form.content,
       category: form.category,
       grade_id: form.grade_id ? Number(form.grade_id) : null,
-      is_pinned: form.is_pinned,
+      top_until: form.top_until || null,
       requires_ack: form.requires_ack,
       status,
       publish_date: status === "published" ? new Date().toISOString() : null,
@@ -113,7 +121,6 @@ export default function AnnouncementsAdmin() {
     return (
       <div key={a.id} className={`rounded-xl border p-4 shadow-sm ${a.status === "archived" ? "border-gray-200 bg-gray-50" : "border-gray-200 bg-white"}`}>
         <div className="flex flex-wrap items-center gap-2">
-          {a.is_pinned && a.status !== "archived" && <span title="Pinned">📌</span>}
           <span className="font-semibold text-navy">{a.title}</span>
           <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${catStyles[a.category]}`}>{a.category}</span>
           {a.grade_id && <span className="rounded-full bg-navy/10 px-2.5 py-0.5 text-xs text-navy">{a.grades?.name}</span>}
@@ -129,6 +136,20 @@ export default function AnnouncementsAdmin() {
           </span>
         </div>
         <p className="mt-2 whitespace-pre-wrap text-sm text-gray-600">{a.content}</p>
+        {a.status !== "archived" && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+            {topUntil(a) && topUntil(a)! < todayStr()
+              ? <span>In the parents' Feed by date (it was on top until {shortDay(topUntil(a)!)})</span>
+              : <span>⬆ On top of the parents' Feed until <b className="text-navy">{topUntil(a) ? shortDay(topUntil(a)!) : "7 days after publishing"}</b>
+                  {a.requires_ack ? " (or until each parent acknowledges it)" : ""}{a.top_until ? "" : " · default"}</span>}
+            {canEdit && (
+              <label className="flex items-center gap-1">change:
+                <input type="date" value={a.top_until ?? ""} onChange={(e) => update(a.id, { top_until: e.target.value || null })}
+                  className="rounded border border-gray-300 px-1.5 py-0.5 text-xs" />
+              </label>
+            )}
+          </div>
+        )}
         {canEdit && (
           <div className="mt-3 flex gap-2 border-t border-gray-100 pt-2">
             {a.status === "draft" && (
@@ -137,10 +158,6 @@ export default function AnnouncementsAdmin() {
             )}
             {a.status !== "archived" ? (
               <>
-                <button onClick={() => update(a.id, { is_pinned: !a.is_pinned })}
-                  className="rounded-lg border border-gray-300 px-3 py-1 text-xs font-semibold text-gray-600 hover:bg-silver">
-                  {a.is_pinned ? "Unpin" : "Pin"}
-                </button>
                 <button onClick={() => update(a.id, { status: "archived" })} title="Move to Old announcements (parents still see it there this school year)"
                   className="rounded-lg border border-gray-300 px-3 py-1 text-xs font-semibold text-gray-600 hover:bg-silver">Archive</button>
               </>
@@ -185,8 +202,11 @@ export default function AnnouncementsAdmin() {
               <option value="">Entire school</option>
               {grades.map((g) => <option key={g.id} value={g.id}>{g.name} only</option>)}
             </select>
-            <label className="flex items-center gap-2 text-sm text-gray-600">
-              <input type="checkbox" checked={form.is_pinned} onChange={(e) => setForm({ ...form, is_pinned: e.target.checked })} /> Pin
+            <label className="flex items-center gap-2 text-sm text-gray-600" title="Parents see it on top of their Feed until this day (or until they acknowledge it). Usually the event date. Empty = 7 days.">
+              Keep on top until
+              <input type="date" value={form.top_until} onChange={(e) => setForm({ ...form, top_until: e.target.value })}
+                className="rounded border border-gray-300 px-2 py-1 text-sm" />
+              {!form.top_until && <span className="text-xs text-gray-400">(empty = 7 days)</span>}
             </label>
             <label className="flex items-center gap-2 text-sm text-gray-600">
               <input type="checkbox" checked={form.requires_ack} onChange={(e) => setForm({ ...form, requires_ack: e.target.checked })} /> Require acknowledgement

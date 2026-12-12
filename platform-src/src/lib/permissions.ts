@@ -29,6 +29,7 @@ export const MODULES: Module[] = [
   { key: "report_activity", label: "Reports: Activity Log",   paths: ["/admin/reports/activity"], note: "what parents, teachers and staff did in the portal (President only until granted)" },
   { key: "donors",        label: "Donors",                    paths: ["/admin/donors"], adminOnly: true, note: "donors, pledges and donations — full admins only (President 2026-11-26): never offered to staff, and the database refuses staff even with a grant (phase 51)" },
   { key: "tasks",         label: "Tasks",                     paths: ["/admin/tasks"] },
+  { key: "checklists",    label: "Checklists",                paths: ["/admin/checklists"], note: "named tick-lists of students and teachers (phase 58); staff see only their own and can archive but never delete; full admins see, change and delete every checklist" },
   { key: "teacher_requests", label: "Teacher requests",       paths: ["/admin/teacher-requests"], note: "requests from the teacher app; edit = every decision: discuss, approve, decline, progress, resolve, reopen, due dates (phase 46)" },
   { key: "settings",      label: "Settings",                  paths: ["/admin/settings"],   note: "years, grades, document types — staff permissions stay with full admins" },
 ];

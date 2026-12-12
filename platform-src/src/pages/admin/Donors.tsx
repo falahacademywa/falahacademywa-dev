@@ -7,6 +7,7 @@
 // Add / edit / delete for donors and gifts. A pledge becomes a donation with "Mark donated".
 // Zelle (phase 52): fees are matched first; a known donor's Zelle is recorded here by itself, and
 // any other gift is matched by hand on Admin -> Fees ("Donation…"), which can create the donor.
+// 2026-12-12: the list's search and filters live in the address (Back keeps them); browsing controls are view-ok
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase, configMissing } from "../../lib/supabase";
@@ -14,6 +15,7 @@ import { useAuth } from "../../lib/auth";
 import { usDate, usPhone } from "../../lib/format";
 import { todayStr } from "../../lib/dates";
 import BackLink from "../../components/BackLink";
+import { useUrlState } from "../../lib/urlState";
 
 type Status = "pledged" | "donated";
 type Freq = "one_time" | "monthly";
@@ -114,10 +116,13 @@ export default function Donors() {
 
 // ---------------------------------------------------------------- list
 function DonorList({ donors, onAdd, onOpen }: { donors: Donor[] | null; onAdd: () => void; onOpen: (id: string) => void }) {
-  const [q, setQ] = useState("");
-  const [st, setSt] = useState<"all" | "pledged" | "donated">("all");
-  const [fr, setFr] = useState<"all" | Freq>("all");
-  const [me, setMe] = useState<"all" | Method>("all");
+  const [q, setQ] = useUrlState("q");
+  const [stRaw, setSt] = useUrlState("status", "all");
+  const st = stRaw as "all" | "pledged" | "donated";
+  const [frRaw, setFr] = useUrlState("freq", "all");
+  const fr = frRaw as "all" | Freq;
+  const [meRaw, setMe] = useUrlState("method", "all");
+  const me = meRaw as "all" | Method;
   const all = donors ?? [];
   const sum = useMemo(() => totals(all.flatMap((d) => d.donations)), [all]);
   const shown = useMemo(() => {
@@ -158,7 +163,7 @@ function DonorList({ donors, onAdd, onOpen }: { donors: Donor[] | null; onAdd: (
       </div>
 
       <section className="rounded-xl bg-white p-4 shadow-sm sm:p-5">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="view-ok flex flex-wrap items-center gap-2">
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, company, e-mail, phone, city…"
             className={`${inputCls} min-w-0 flex-1 basis-60`} />
           <select value={st} onChange={(e) => setSt(e.target.value as typeof st)} className="rounded-lg border border-gray-300 px-2 py-2 text-sm">
@@ -187,7 +192,7 @@ function DonorList({ donors, onAdd, onOpen }: { donors: Donor[] | null; onAdd: (
                 const methods = [...new Set(d.donations.map((g) => methodLabel(g)))];
                 return (
                   <button key={d.id} onClick={() => onOpen(d.id)}
-                    className="grid w-full grid-cols-2 gap-x-3 gap-y-1 rounded-lg px-2 py-3 text-left text-sm hover:bg-silver/60 md:grid-cols-[2fr_1fr_1fr_0.9fr_1fr_1.2fr] md:items-center">
+                    className="view-ok grid w-full grid-cols-2 gap-x-3 gap-y-1 rounded-lg px-2 py-3 text-left text-sm hover:bg-silver/60 md:grid-cols-[2fr_1fr_1fr_0.9fr_1fr_1.2fr] md:items-center">
                     <span className="col-span-2 min-w-0 md:col-span-1">
                       <span className="block truncate font-semibold text-navy">{d.name}</span>
                       <span className="block truncate text-xs text-gray-500">{[d.designation, d.company].filter(Boolean).join(", ") || d.city || d.email || ""}</span>

@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { configMissing } from "../../lib/supabase";
 import { rpcAll, presetRange, downloadCsv, iso, type Preset } from "../../lib/reports";
 import { DateMenu, MultiSelect, StudentSelect, SearchBox, FilterTags, Tile } from "../../components/ReportControls";
+import { useUrlState } from "../../lib/urlState";
 
 // Reports → Activity Log (phase 42, President 2026-11-10): what parents, teachers, staff and the
 // system did — pages opened, actions (forms, prints, uploads), every change to the data
 // (audit log) and sign-ins — with search and filters. Page visits are kept 400 days.
+// 2026-12-12: search and filters live in the address (Back keeps them); browsing controls are view-ok
 interface Ev { at: string; user_id: string | null; person: string; role: string; kind: Kind; action: string; entity: string | null; entity_id: string | null; detail: string | null }
 type Kind = "visit" | "action" | "change" | "sign-in";
 const KINDS: { key: Kind; label: string; cls: string }[] = [
@@ -52,11 +54,29 @@ function what(e: Ev) {
 const PAGE = 100;
 
 export default function ReportActivity() {
-  const [range, setRange] = useState<{ preset: Preset; from: string; to: string }>({ preset: "week", ...presetRange("week") });
-  const [kinds, setKinds] = useState<Kind[]>([]);
-  const [roles, setRoles] = useState<string[]>([]);
-  const [person, setPerson] = useState("");
-  const [q, setQ] = useState("");
+  // dates: ?range=<preset>, plus ?from=&to= for custom dates; roles and kinds comma-separated
+  const [presetRaw, setPreset] = useUrlState("range", "week");
+  const [fromRaw, setFrom] = useUrlState("from");
+  const [toRaw, setTo] = useUrlState("to");
+  const range = useMemo(() => {
+    const preset = presetRaw as Preset;
+    if (preset !== "custom") return { preset, ...presetRange(preset) };
+    const def = presetRange("week");
+    return { preset, from: fromRaw || def.from, to: toRaw || def.to };
+  }, [presetRaw, fromRaw, toRaw]);
+  const setRange = (v: { preset: Preset; from: string; to: string }) => {
+    setPreset(v.preset);
+    setFrom(v.preset === "custom" ? v.from : "");
+    setTo(v.preset === "custom" ? v.to : "");
+  };
+  const [kindRaw, setKindRaw] = useUrlState("kind");
+  const kinds = useMemo(() => (kindRaw ? kindRaw.split(",") as Kind[] : []), [kindRaw]);
+  const setKinds = (v: Kind[]) => setKindRaw(v.join(","));
+  const [roleRaw, setRoleRaw] = useUrlState("role");
+  const roles = useMemo(() => (roleRaw ? roleRaw.split(",") : []), [roleRaw]);
+  const setRoles = (v: string[]) => setRoleRaw(v.join(","));
+  const [person, setPerson] = useUrlState("person");
+  const [q, setQ] = useUrlState("q");
   const [rows, setRows] = useState<Ev[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [page, setPage] = useState(0);
@@ -106,7 +126,7 @@ export default function ReportActivity() {
       </div>
       <p className="mb-4 text-sm text-gray-500">Pages people opened, things they did and every change to the school's records, newest first. Page visits are kept for 400 days; changes are kept permanently.</p>
 
-      <div className="mb-4">
+      <div className="view-ok mb-4">
         <div className="flex flex-wrap items-center gap-2">
           <SearchBox value={q} onChange={setQ} placeholder="Search name, page or record" />
           <DateMenu {...range} onChange={setRange} presets={PRESETS} />
@@ -154,7 +174,7 @@ export default function ReportActivity() {
             </table>
           </section>
           {pages > 1 && (
-            <div className="mt-3 flex items-center justify-center gap-3 text-sm">
+            <div className="view-ok mt-3 flex items-center justify-center gap-3 text-sm">
               <button disabled={page === 0} onClick={() => setPage(page - 1)} className="rounded border border-gray-300 px-3 py-1 disabled:opacity-40">‹ Newer</button>
               <span className="text-gray-500">Page {page + 1} of {pages}</span>
               <button disabled={page >= pages - 1} onClick={() => setPage(page + 1)} className="rounded border border-gray-300 px-3 py-1 disabled:opacity-40">Older ›</button>

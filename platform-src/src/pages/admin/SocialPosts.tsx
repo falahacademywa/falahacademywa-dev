@@ -5,10 +5,12 @@
 //   Category, kept 2 years. Templates: the approved texts, editable here.
 // STRICT (President 2026-11-05): never any photo of a child. Images are drawn text cards or an
 // uploaded graphic with the "no children in this image" confirmation. No fees, no names.
+// 2026-12-12: the tab lives in the address (Back keeps it); browsing controls are view-ok
 import { useEffect, useMemo, useState } from "react";
 import { supabase, configMissing } from "../../lib/supabase";
 import { useAuth } from "../../lib/auth";
 import { monthLabel } from "../../lib/calendar";
+import { useUrlState } from "../../lib/urlState";
 import GroupedArchive, { academicYearOf, ymOf } from "../../components/GroupedArchive";
 import {
   type SocialPost, type SocialTemplate, type CardStyle, STATUS_LABEL, STATUS_CLS, CATEGORIES,
@@ -23,7 +25,8 @@ const localInput = (iso: string | null) => { if (!iso) return ""; const d = new 
 export default function SocialPosts() {
   const { can, profile } = useAuth();
   const canEdit = can("social", "edit");
-  const [tab, setTab] = useState<"queue" | "templates">("queue");
+  const [tabRaw, setTab] = useUrlState("tab", "queue");
+  const tab: "queue" | "templates" = tabRaw === "templates" ? "templates" : "queue";
   const [posts, setPosts] = useState<SocialPost[]>([]);
   const [tpls, setTpls] = useState<SocialTemplate[]>([]);
   const [faithLeft, setFaithLeft] = useState<number | null>(null);
@@ -89,7 +92,7 @@ export default function SocialPosts() {
         <h1 className="font-display text-2xl font-semibold text-navy">Social posts</h1>
         <p className="mt-1 text-sm text-gray-500">Facebook page and Instagram queue. <b className="text-red-700">Never any photo of a child</b> — cards are drawn as graphics. No fees, no names. Moon-related and Islamic posts are always posted by hand.</p>
       </div>
-      <div className="flex gap-2 border-b border-gray-200">
+      <div className="view-ok flex gap-2 border-b border-gray-200">
         {(["queue", "templates"] as const).map((t) => (
           <button key={t} onClick={() => setTab(t)} className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === t ? "border-navy text-navy" : "border-transparent text-gray-400"}`}>
             {t === "queue" ? `Queue (${open.length})` : `Templates (${tpls.length})`}
@@ -264,7 +267,7 @@ function PostEditor({ p, onChanged, onPosted }: { p: SocialPost; onChanged: () =
   const btn = "rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-40";
   return (
     <div className="rounded-xl bg-white p-3 shadow-sm">
-      <button onClick={() => setOpen(!open)} className="flex w-full items-start gap-2 text-left">
+      <button onClick={() => setOpen(!open)} className="view-ok flex w-full items-start gap-2 text-left">
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold text-gray-800">{p.title || "(untitled)"}</span>
           <span className="block text-[11px] text-gray-500">{p.category}{p.template_key ? ` · ${p.template_key}` : ""} · {p.manual ? "manual (you click Post)" : "may be scheduled"}{p.scheduled_at ? ` · ${p.status === "scheduled" ? "posts" : "suggested"} ${fmt(p.scheduled_at)}` : ""}</span>
@@ -313,7 +316,7 @@ function PostEditor({ p, onChanged, onPosted }: { p: SocialPost; onChanged: () =
           <div className="space-y-2">
             {(p.image_url || (p.card_url && !preview)) && <img src={p.image_url ?? p.card_url!} alt="Post image" className="w-full rounded-lg border border-gray-200" />}
             {preview && <img src={preview} alt="Card preview" className="w-full rounded-lg border border-gray-200" />}
-            {!p.image_url && <button onClick={showPreview} className={`${btn} w-full border border-gray-300 bg-white text-gray-700`}>{preview || p.card_url ? "Refresh card preview" : "Preview card"}</button>}
+            {!p.image_url && <button onClick={showPreview} className={`view-ok ${btn} w-full border border-gray-300 bg-white text-gray-700`}>{preview || p.card_url ? "Refresh card preview" : "Preview card"}</button>}
           </div>
         </div>
       )}
@@ -350,7 +353,7 @@ function TemplateRow({ t, canEdit, onChanged }: { t: SocialTemplate; canEdit: bo
   const input = "w-full rounded border border-gray-300 px-2.5 py-1.5 text-sm";
   return (
     <div className="rounded-xl bg-white p-3 shadow-sm">
-      <button onClick={() => setOpen(!open)} className="flex w-full items-center gap-2 text-left">
+      <button onClick={() => setOpen(!open)} className="view-ok flex w-full items-center gap-2 text-left">
         <span className="rounded bg-silver px-1.5 py-0.5 text-[11px] font-bold text-navy">{t.key}</span>
         <span className="flex-1 text-sm font-semibold text-gray-800">{t.name}</span>
         <span className="text-[11px] text-gray-400">{t.manual ? "manual" : "may be scheduled"}{t.active ? "" : " · off"}</span>

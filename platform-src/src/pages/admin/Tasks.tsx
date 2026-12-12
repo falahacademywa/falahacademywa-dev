@@ -6,6 +6,7 @@ import { type Task, type TaskNote, type Repeat, urgency, PRIORITIES, REPEATS, ST
 import { useAuth } from "../../lib/auth";
 import { todayStr } from "../../lib/dates";
 import { usDate } from "../../lib/format";
+import { useUrlFlag, useUrlState } from "../../lib/urlState";
 
 const ASSIGNEES = ["Muneeb (President)", "Muneeb (accountant)", "Muneeb (Principal)", "Claude", "Nuruddin (Treasurer)"];
 // Delegation (phase 31, President 2026-10-31): any admin or staff login can be given a task.
@@ -58,10 +59,14 @@ export default function Tasks() {
   const [people, setPeople] = useState<Person[]>([]);
   const [rows, setRows] = useState<Task[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});   // comments per task
-  const [filter, setFilter] = useState("");
-  const [showDone, setShowDone] = useState(false);
-  const [sortKey, setSortKey] = useState<SortKey>("urgency");
-  const [asc, setAsc] = useState(true);
+  // search, filters and sort live in the address, so Back from another page keeps them (2026-12-12)
+  const [filter, setFilter] = useUrlState("q");
+  const [showDone, setShowDone] = useUrlFlag("done");
+  const [sortRaw, setSortKey] = useUrlState("sort", "urgency");
+  const sortKey = sortRaw as SortKey;
+  const [dir, setDir] = useUrlState("dir", "asc");
+  const asc = dir !== "desc";
+  const setAsc = (v: boolean) => setDir(v ? "asc" : "desc");
   const [loaded, setLoaded] = useState<string | null>(null);
   const [openCode, setOpenCode] = useState<string | null>(null);   // row expanded for details
   const linkTarget = useRef<string | null>(null);                  // ?task= from a notification, until it has been shown
@@ -77,6 +82,19 @@ export default function Tasks() {
     return () => ro.disconnect();
   }, []);
   const [linkMissing, setLinkMissing] = useState<string | null>(null);
+  // Right-click on a task (long-press on a phone): make it wait on another task, or remove a wait
+  // (President 2026-12-12). Android fires contextmenu on a long-press; iPhone does not, so a timer
+  // opens the same menu there, and the tap that ends the long-press does not also open the task.
+  const [menu, setMenu] = useState<{ code: string; x: number; y: number } | null>(null);
+  const pressTimer = useRef<number | null>(null);
+  const pressed = useRef(false);
+  const startPress = (code: string, e: React.TouchEvent) => {
+    pressed.current = false;
+    const t = e.touches[0];
+    if (pressTimer.current) window.clearTimeout(pressTimer.current);
+    pressTimer.current = window.setTimeout(() => { pressed.current = true; setMenu({ code, x: t.clientX, y: t.clientY }); }, 550);
+  };
+  const endPress = () => { if (pressTimer.current) { window.clearTimeout(pressTimer.current); pressTimer.current = null; } };
   // "+ New task": saved with its permanent number at once (phase 47)
   const [newOpen, setNewOpen] = useState(false);
   const [nText, setNText] = useState("");
@@ -96,12 +114,13 @@ export default function Tasks() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (menu) { setMenu(null); return; }
       if (newOpen) { if (!nBusy) setNewOpen(false); return; }
       if (openCode) setOpenCode(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [newOpen, nBusy, openCode]);
+  }, [newOpen, nBusy, openCode, menu]);
 
   function load() {
     if (configMissing) return;
@@ -198,9 +217,9 @@ export default function Tasks() {
   }
 
   // Column filters (dropdowns under Category / Assigned to / Status); "" = all.
-  const [catF, setCatF] = useState("");
-  const [whoF, setWhoF] = useState("");
-  const [statF, setStatF] = useState("");
+  const [catF, setCatF] = useUrlState("dept");
+  const [whoF, setWhoF] = useUrlState("who");
+  const [statF, setStatF] = useUrlState("status");
 
   const pool = useMemo(() => rows.filter((r) => showDone || !r.is_done), [rows, showDone]);
   const distinct = (pick: (r: Task) => string) => [...new Set(pool.map(pick).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -226,6 +245,7 @@ export default function Tasks() {
     setOpenCode(code);
     setTimeout(() => document.getElementById(`task-${code}`)?.scrollIntoView({ block: "start", behavior: "smooth" }), 80);
   }
+  const byCodeAll = useMemo(() => new Map(rows.map((r) => [r.code, r])), [rows]);
   // how many open tasks each task is still holding up
   const holds = useMemo(() => {
     const h: Record<string, number> = {};
@@ -255,7 +275,7 @@ export default function Tasks() {
     const needle = filter.trim().toLowerCase();
     const hit = pool.filter((r) =>
       (!catF || r.category === catF) && (!whoF || r.assigned_to === whoF) && (!statF || r.status === statF) &&
-      (!needle || [r.code, r.category, r.task, r.assigned_to, r.due_text, r.status, urgency(r).icon, urgency(r).label]
+      (!needle || [r.code, r.category, r.task, r.assigned_to, r.due_text, r.status, urgency(r).icon, urgency(r).label, ...(r.waits_on ?? []).map((c) => "#" + c)]
         .join(" ").toLowerCase().includes(needle)));
     const dir = asc ? 1 : -1;
     const cmp = (a: Task, b: Task): number => {
@@ -404,6 +424,7 @@ export default function Tasks() {
               <Th k="urgency" className="w-10">⏰</Th>
               <Th k="category" className="w-40">Department</Th>
               <Th k="task">Task</Th>
+              <th className="w-28 whitespace-nowrap px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-500" title="The tasks this one cannot go ahead before. Right-click a task to change it.">Waits on</th>
               <Th k="assigned_to" className="w-44">Assigned to</Th>
               <Th k="due" className="w-28">Due</Th>
               <Th k="status" className="w-28">Status</Th>
@@ -416,6 +437,7 @@ export default function Tasks() {
                   {categories.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </td>
+              <td className="px-3 pb-2 pt-1" />
               <td className="px-3 pb-2 pt-1" />
               <td className="px-3 pb-2 pt-1">
                 <select value={whoF} onChange={(e) => setWhoF(e.target.value)} title="Filter by assignee"
@@ -440,7 +462,11 @@ export default function Tasks() {
               const isOpen = openCode === r.code;
               return (
                 <Fragment key={r.code}>
-                  <tr id={`task-${r.code}`} onClick={() => setOpenCode(isOpen ? null : r.code)} title="Click for details"
+                  <tr id={`task-${r.code}`} title="Click for details · right-click to make it wait on another task"
+                    onClick={() => { if (pressed.current) { pressed.current = false; return; } setOpenCode(isOpen ? null : r.code); }}
+                    onContextMenu={(e) => { e.preventDefault(); endPress(); setMenu({ code: r.code, x: e.clientX, y: e.clientY }); }}
+                    onTouchStart={(e) => startPress(r.code, e)} onTouchEnd={endPress} onTouchMove={endPress} onTouchCancel={endPress}
+                    style={{ WebkitTouchCallout: "none" }}
                     className={`cursor-pointer scroll-mt-16 border-t border-gray-100 align-top hover:bg-silver/40 ${r.is_done ? "text-gray-400" : "text-gray-700"} ${isOpen ? "bg-silver/40" : ""}`}>
                     <td className="whitespace-nowrap px-3 py-2 font-semibold text-navy">{r.code}</td>
                     <td className="px-3 py-2" title={u.label}>{u.icon}</td>
@@ -450,10 +476,22 @@ export default function Tasks() {
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[11px]">
                         {!isOpen && r.task.length > 160 && <span className="text-royal">click for full text</span>}
                         {r.repeat_every && <span className="text-gray-500" title="The next one is created when this one is closed">🔁 {repeatLabel(r.repeat_every)}</span>}
-                        {!r.is_done && (r.blocked_by?.length ?? 0) > 0 && <span className="font-semibold text-sky-700" title="Cannot go ahead until these tasks are done">🔗 Waits on {r.blocked_by!.map((c) => `#${c}`).join(", ")}</span>}
-                        {!r.is_done && holds[r.code] ? <span className="font-semibold text-amber-700" title="Other tasks are waiting for this one">🔗 {holds[r.code] === 1 ? "1 task waits" : `${holds[r.code]} tasks wait`} on this</span> : null}
                         {counts[r.code] ? <span className="text-gray-500">💬 {counts[r.code]}</span> : null}
                       </div>
+                    </td>
+                    <td className="px-3 py-2 text-xs">
+                      {(r.waits_on ?? []).map((c) => {
+                        const w = byCodeAll.get(c);
+                        const open = !!w && !w.is_done;
+                        return (
+                          <button key={c} type="button" onClick={(e) => { e.stopPropagation(); openTask(c); }}
+                            title={w ? `${taskSnippet(w.task, 90)}${w.is_done ? " (done)" : " (still open)"}` : "Not in your list"}
+                            className={`mr-1.5 whitespace-nowrap font-semibold hover:underline ${open && !r.is_done ? "text-sky-700" : "text-gray-400 line-through"}`}>
+                            🔗 #{c}
+                          </button>
+                        );
+                      })}
+                      {!r.is_done && holds[r.code] ? <div className="mt-0.5 whitespace-nowrap text-[11px] font-semibold text-amber-700" title="Other tasks are waiting for this one">{holds[r.code] === 1 ? "1 task waits" : `${holds[r.code]} tasks wait`} on this</div> : null}
                     </td>
                     <td className="px-3 py-2 text-xs">{r.assigned_to}</td>
                     <td className="px-3 py-2 whitespace-nowrap text-xs">{r.is_done ? r.done_on : (r.due_date ? usDate(r.due_date) : r.due_text)}</td>
@@ -463,7 +501,7 @@ export default function Tasks() {
                   </tr>
                   {isOpen && (
                     <tr className="border-t border-gray-100 bg-silver/20">
-                      <td colSpan={7} className="p-0">
+                      <td colSpan={8} className="p-0">
                         <div className="sticky left-0 px-3 py-4 sm:px-6" style={gridW ? { width: gridW } : undefined}>
                         <TaskDetail task={r} u={u} all={rows} onOpen={openTask} isAdmin={isAdmin} canEdit={canEdit} myId={profile?.id ?? null}
                           addedBy={nameOf(r.created_by)} whoOptions={whoOptions} resolveWho={resolveWho}
@@ -476,14 +514,18 @@ export default function Tasks() {
               );
             })}
             {!visible.length && !configMissing && (
-              <tr><td colSpan={7} className="px-3 py-8 text-center text-sm text-gray-400">
+              <tr><td colSpan={8} className="px-3 py-8 text-center text-sm text-gray-400">
                 {rows.length ? "No tasks match the filter." : isStaff ? "No tasks for you right now." : "No tasks loaded yet."}
               </td></tr>
             )}
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-[11px] text-gray-400">🔴 due within 7 days or overdue · 🟠 within 3 weeks · 🟡 within 6 weeks · 🟢 later · 🔵 waiting on someone else · ⚪ parked · ✅ done · 🔁 repeats · 🔗 waits on another task · 💬 comments</p>
+      <p className="mt-2 text-[11px] text-gray-400">🔴 due within 7 days or overdue · 🟠 within 3 weeks · 🟡 within 6 weeks · 🟢 later · 🔵 waiting on someone else · ⚪ parked · ✅ done · 🔁 repeats · 🔗 waits on another task (crossed out once that one is done) · 💬 comments · Right-click a task (long-press on a phone) to make it wait on another task or remove a wait.</p>
+      {menu && byCodeAll.get(menu.code) && (
+        <TaskMenu t={byCodeAll.get(menu.code)!} rows={rows} x={menu.x} y={menu.y} isAdmin={isAdmin} canEdit={canEdit} myId={profile?.id ?? null}
+          onOpen={(c) => { setMenu(null); openTask(c); }} onClose={() => setMenu(null)} onChanged={load} />
+      )}
     </div>
   );
 }
@@ -722,6 +764,95 @@ function DepLine({ code, t, onOpen }: { code: string; t?: Task; onOpen: (code: s
         <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${statusStyles[t.status.toLowerCase()] ?? "bg-gray-100 text-gray-600"}`}>{t.status || "—"}</span>
       </button>
     </li>
+  );
+}
+
+// ---------------- right-click / long-press menu: waits on, both ways ----------------
+function TaskMenu({ t, rows, x, y, isAdmin, canEdit, myId, onOpen, onClose, onChanged }: {
+  t: Task; rows: Task[]; x: number; y: number; isAdmin: boolean; canEdit: boolean; myId: string | null;
+  onOpen: (code: string) => void; onClose: () => void; onChanged: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const byCode = useMemo(() => new Map(rows.map((r) => [r.code, r])), [rows]);
+  // what it waits on may be changed by its creator or an admin (the database checks the same)
+  const may = (r: Task) => canEdit && (isAdmin || (r.created_by != null && r.created_by === myId)) && r.source !== "teacher" && !/^D/.test(r.code);
+  // does `from` wait on `target`, directly or through other tasks?
+  const reaches = (from: string, target: string, seen = new Set<string>()): boolean => {
+    if (from === target) return true;
+    if (seen.has(from)) return false;
+    seen.add(from);
+    return (byCode.get(from)?.waits_on ?? []).some((c) => reaches(c, target, seen));
+  };
+  const byNo = (a: Task, b: Task) => (a.task_no ?? 0) - (b.task_no ?? 0) || a.code.localeCompare(b.code);
+  const waitsOn = t.waits_on ?? [];
+  const dependents = rows.filter((r) => r.code !== t.code && (r.waits_on ?? []).includes(t.code)).sort(byNo);
+  const canWaitOn = may(t) && !t.is_done
+    ? rows.filter((r) => !r.is_done && r.code !== t.code && !waitsOn.includes(r.code) && !reaches(r.code, t.code)).sort(byNo) : [];
+  const canHold = !t.is_done
+    ? rows.filter((r) => !r.is_done && r.code !== t.code && !(r.waits_on ?? []).includes(t.code) && may(r) && !reaches(t.code, r.code)).sort(byNo) : [];
+
+  async function setWaits(code: string, list: string[]) {
+    setBusy(true); setErr(null);
+    const { error } = await supabase.rpc("task_edit", { p_code: code, p: { waits_on: list } });
+    setBusy(false);
+    if (error) return setErr(error.message);
+    onChanged(); onClose();
+  }
+  const W = 320;
+  const left = Math.max(8, Math.min(x, window.innerWidth - W - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - 380));
+  const line = "flex items-start gap-2 rounded-md px-2 py-1 text-xs text-gray-700";
+  return (
+    <>
+      <div className="fixed inset-0 z-40" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} aria-hidden="true" />
+      <div role="menu" className="fixed z-50 max-h-[80vh] overflow-y-auto rounded-xl border border-gray-200 bg-white p-2 text-sm shadow-2xl" style={{ left, top, width: W }}>
+        <div className="border-b px-2 pb-1.5 text-xs text-gray-500"><span className="font-semibold text-navy">#{t.code}</span> · {taskSnippet(t.task, 70)}</div>
+        <button type="button" onClick={() => onOpen(t.code)} className="mt-1 block w-full rounded-md px-2 py-1.5 text-left text-sm font-semibold text-navy hover:bg-silver">Open task</button>
+
+        <div className={`mt-1 px-2 ${label}`}>Waits on</div>
+        {waitsOn.length === 0 && <div className="px-2 py-1 text-xs text-gray-400">Nothing — it can go ahead.</div>}
+        {waitsOn.map((c) => {
+          const w = byCode.get(c);
+          return (
+            <div key={c} className={line}>
+              <button type="button" onClick={() => onOpen(c)} className="font-semibold text-sky-700 hover:underline">#{c}</button>
+              <span className={`flex-1 ${w?.is_done ? "text-gray-400 line-through" : ""}`}>{w ? taskSnippet(w.task, 60) : "not in your list"}</span>
+              {may(t) && <button type="button" disabled={busy} onClick={() => setWaits(t.code, waitsOn.filter((x) => x !== c))}
+                className="whitespace-nowrap font-semibold text-red-600 hover:underline disabled:opacity-40">Remove</button>}
+            </div>
+          );
+        })}
+        {canWaitOn.length > 0 && (
+          <select value="" disabled={busy} onChange={(e) => e.target.value && setWaits(t.code, [...waitsOn, e.target.value])}
+            className="mx-2 mt-1 w-[calc(100%-1rem)] rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-700">
+            <option value="">+ Make it wait on…</option>
+            {canWaitOn.map((r) => <option key={r.code} value={r.code}>#{r.code} — {taskSnippet(r.task, 50)}</option>)}
+          </select>
+        )}
+
+        <div className={`mt-2 px-2 ${label}`}>Waiting for this task</div>
+        {dependents.length === 0 && <div className="px-2 py-1 text-xs text-gray-400">No task waits on it.</div>}
+        {dependents.map((r) => (
+          <div key={r.code} className={line}>
+            <button type="button" onClick={() => onOpen(r.code)} className="font-semibold text-sky-700 hover:underline">#{r.code}</button>
+            <span className={`flex-1 ${r.is_done ? "text-gray-400 line-through" : ""}`}>{taskSnippet(r.task, 60)}</span>
+            {may(r) && <button type="button" disabled={busy} onClick={() => setWaits(r.code, (r.waits_on ?? []).filter((x) => x !== t.code))}
+              className="whitespace-nowrap font-semibold text-red-600 hover:underline disabled:opacity-40">Remove</button>}
+          </div>
+        ))}
+        {canHold.length > 0 && (
+          <select value="" disabled={busy} onChange={(e) => { const r = byCode.get(e.target.value); if (r) setWaits(r.code, [...(r.waits_on ?? []), t.code]); }}
+            className="mx-2 mt-1 w-[calc(100%-1rem)] rounded-md border border-gray-300 px-2 py-1 text-xs text-gray-700">
+            <option value="">+ Make another task wait on this…</option>
+            {canHold.map((r) => <option key={r.code} value={r.code}>#{r.code} — {taskSnippet(r.task, 50)}</option>)}
+          </select>
+        )}
+        {!may(t) && canEdit && <p className="mt-2 px-2 text-[11px] text-gray-500">Only the person who created this task, or an admin, can change what it waits on.</p>}
+        {busy && <p className="mt-2 px-2 text-xs text-gray-500">Saving…</p>}
+        {err && <p className="mt-2 px-2 text-xs text-red-600">{err}</p>}
+      </div>
+    </>
   );
 }
 

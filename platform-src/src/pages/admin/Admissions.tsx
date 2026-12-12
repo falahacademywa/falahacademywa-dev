@@ -3,6 +3,7 @@ import { supabase, configMissing } from "../../lib/supabase";
 import { usDate, usPhone, ageYears } from "../../lib/format";
 import { monthStr } from "../../lib/dates";
 import { useAuth } from "../../lib/auth";
+import { useUrlState } from "../../lib/urlState";
 
 // `details` is the free-form block the website admission form sends
 // (js/popup.js): address, mother + phone, emergency contact, etc.
@@ -104,7 +105,8 @@ export default function Admissions() {
   const [rows, setRows] = useState<Applicant[]>([]);
   const [grades, setGrades] = useState<{ id: number; name: string }[]>([]);
   const [guardians, setGuardians] = useState<GuardianRow[]>([]);
-  const [filter, setFilter] = useState<string>("under_review");
+  // 2026-12-12: the status filter lives in the address (Back keeps it); browsing controls are view-ok
+  const [filter, setFilter] = useUrlState("status", "under_review");
   const [msg, setMsg] = useState<string | null>(null);
   const [open, setOpen] = useState<Applicant | null>(null);
   // Monthly fee typed on each applicant card before Accept → Enroll ($300 default;
@@ -209,7 +211,7 @@ export default function Admissions() {
     <div>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-semibold text-navy">Admissions</h1>
-        <div className="flex gap-1.5">
+        <div className="view-ok flex gap-1.5">
           <button onClick={() => setFilter("all")}
             className={`rounded-full px-3 py-1 text-xs font-semibold ${filter === "all" ? "bg-navy text-white" : "bg-white text-gray-600 border border-gray-300"}`}>
             All ({rows.length})
@@ -235,7 +237,7 @@ export default function Admissions() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <button onClick={() => setOpen(a)} title="Open full application"
-                    className="font-semibold text-navy hover:text-royal hover:underline">
+                    className="view-ok font-semibold text-navy hover:text-royal hover:underline">
                     {a.first_name} {a.last_name}
                   </button>
                   <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusStyles[a.status]}`}>
@@ -298,7 +300,7 @@ export default function Admissions() {
                 )}
                 <div className="ml-auto flex gap-2">
                   <button onClick={() => setOpen(a)}
-                    className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-navy hover:bg-silver">Details</button>
+                    className="view-ok rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-navy hover:bg-silver">Details</button>
                   {a.status !== "accepted" && (
                     <>
                       <button onClick={() => setStatus(a, "accepted")}
@@ -374,7 +376,7 @@ function ApplicantDialog({ a, siblings, grades, onClose, onStatus, genderLabel }
               <span>Applied {usDate(a.application_date)}</span>
             </div>
           </div>
-          <button onClick={onClose} aria-label="Close" className="rounded-lg px-2 py-1 text-gray-400 hover:bg-silver hover:text-navy">✕</button>
+          <button onClick={onClose} aria-label="Close" className="view-ok rounded-lg px-2 py-1 text-gray-400 hover:bg-silver hover:text-navy">✕</button>
         </div>
 
         <div className="space-y-5 px-6 py-5">

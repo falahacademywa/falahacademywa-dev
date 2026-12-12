@@ -2,12 +2,14 @@
 // public website; the office works each one through the references, orientation
 // and the signed agreement, then approves or declines (background checks — WATCH,
 // registry — are deferred to hub TODO #139; add them back to CHECKS then). Every admin is alerted when a new one lands.
+// 2026-12-12: the status filter lives in the address (Back keeps it); browsing controls are view-ok
 import { useEffect, useMemo, useState } from "react";
 import { openLater } from "../../lib/openFile";
 import { supabase, configMissing } from "../../lib/supabase";
 import { useAuth } from "../../lib/auth";
 import { usDate, usPhone } from "../../lib/format";
 import { localDateStr } from "../../lib/dates";
+import { useUrlState } from "../../lib/urlState";
 
 interface Ref { name: string; relationship: string; phone: string; email: string }
 interface Row {
@@ -64,7 +66,7 @@ export default function Volunteers() {
   const editable = can("volunteers", "edit");
   const [rows, setRows] = useState<Row[]>([]);
   const [grades, setGrades] = useState<Grade[]>([]);
-  const [filter, setFilter] = useState<string>("open");
+  const [filter, setFilter] = useUrlState("status", "open");
   const [open, setOpen] = useState<Row | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -112,7 +114,7 @@ export default function Volunteers() {
     <div>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-display text-2xl font-semibold text-navy">Volunteers</h1>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="view-ok flex flex-wrap gap-1.5">
           {[["open", "Open"], ["all", "All"], ...STATUSES].map(([v, label]) => (
             <button key={v} onClick={() => setFilter(v)}
               className={`rounded-full px-3 py-1 text-xs font-semibold ${filter === v ? "bg-navy text-white" : "border border-gray-300 bg-white text-gray-600"}`}>
@@ -136,7 +138,7 @@ export default function Volunteers() {
             <div key={r.id} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <button onClick={() => setOpen(r)} className="font-semibold text-navy hover:text-royal hover:underline">{r.full_name}</button>
+                  <button onClick={() => setOpen(r)} className="view-ok font-semibold text-navy hover:text-royal hover:underline">{r.full_name}</button>
                   {r.preferred_name && <span className="text-sm text-gray-400">“{r.preferred_name}”</span>}
                   {r.gender && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${r.gender === "female" ? "bg-pink-100 text-pink-700" : "bg-blue-100 text-blue-700"}`}>{r.gender === "female" ? "F" : "M"}</span>}
                   <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusStyles[r.status] ?? "bg-gray-100"}`}>{STATUSES.find(([v]) => v === r.status)?.[1] ?? r.status}</span>
@@ -144,7 +146,7 @@ export default function Volunteers() {
                   {flagged && <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700">Disclosure — read before contacting</span>}
                   {r.resume_path && (
                     <button onClick={() => openResume(r.resume_path!, setMsg)} title="Open the attached résumé"
-                      className="inline-flex items-center gap-1 rounded-full bg-royal/10 px-2.5 py-0.5 text-xs font-semibold text-royal hover:bg-royal/20">
+                      className="view-ok inline-flex items-center gap-1 rounded-full bg-royal/10 px-2.5 py-0.5 text-xs font-semibold text-royal hover:bg-royal/20">
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
                       Résumé
                     </button>
@@ -287,14 +289,14 @@ function VolunteerDialog({ r, grades, editable, onClose, onSave, onStatus, onDel
           {editable && <button onClick={() => onStatus("withdrawn")} className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-silver">Withdrawn</button>}
           <a href={`mailto:${r.email}`} className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-navy hover:bg-silver">E-mail</a>
           {r.resume_path && (
-            <button onClick={() => openResume(r.resume_path!, onErr)} className="inline-flex items-center gap-1.5 rounded-lg border border-royal/40 px-3 py-1.5 text-sm font-semibold text-royal hover:bg-royal/10">
+            <button onClick={() => openResume(r.resume_path!, onErr)} className="view-ok inline-flex items-center gap-1.5 rounded-lg border border-royal/40 px-3 py-1.5 text-sm font-semibold text-royal hover:bg-royal/10">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               Open résumé
             </button>
           )}
           <div className="ml-auto flex gap-2">
             {editable && <button onClick={onDelete} className="text-xs text-gray-400 hover:text-red-600">Delete</button>}
-            <button onClick={onClose} className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-silver">Close</button>
+            <button onClick={onClose} className="view-ok rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-600 hover:bg-silver">Close</button>
           </div>
         </div>
       </div>

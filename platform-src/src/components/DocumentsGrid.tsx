@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabase";
 import { useAuth } from "../lib/auth";
 import { downloadCsv } from "../lib/reports";
 import { type FormStudent, PAPER_WITH_FORM, formsFor, loadFormStudents, missingOf } from "../lib/formsStatus";
+import { useUrlFlag } from "../lib/urlState";
 
 // Students → Forms (TODO #138; reworked for the President 2026-11-22): one row per active student,
 // one column per ELECTRONIC form: the two contact forms and the three health and consent forms as
@@ -12,6 +13,7 @@ import { type FormStudent, PAPER_WITH_FORM, formsFor, loadFormStudents, missingO
 // are not counted; "Show paper documents" adds them as extra columns for reference
 // (📎 = scanned copy uploaded, ✓ = marked received on paper, ✗ = not on file).
 // Click a student to open the profile, where forms are filled in and documents uploaded.
+// 2026-12-12: the two tick boxes live in the address (Back keeps them); browsing controls are view-ok
 export const shortDoc = (n: string) => ({
   "Birth Certificate": "Birth cert.", "Primary Contact Information": "Primary contact", "Emergency Contact Information": "Emergency contact",
   "Medical/Allergies Form": "Medical form", "Photo, Video & Media Consent Form": "Media consent", "Immunization Certificate (CIS)": "Immunization",
@@ -27,8 +29,8 @@ export default function DocumentsGrid({ gradeFilter, search, onGrade }: { gradeF
   const forms = formsFor(health);
   const [paperTypes, setPaperTypes] = useState<string[]>([]);
   const [rows, setRows] = useState<FormStudent[] | null>(null);
-  const [missingOnly, setMissingOnly] = useState(true);
-  const [showPaper, setShowPaper] = useState(false);
+  const [missingOnly, setMissingOnly] = useUrlFlag("missing", true);
+  const [showPaper, setShowPaper] = useUrlFlag("paper");
 
   useEffect(() => {
     Promise.all([
@@ -72,7 +74,7 @@ export default function DocumentsGrid({ gradeFilter, search, onGrade }: { gradeF
   if (rows === null) return <p className="text-sm text-gray-500">Loading…</p>;
   return (
     <div>
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="view-ok mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {byGrade.map(([g, c]) => {
           const n = missingOnly ? c.missing : c.total;
           return (
@@ -89,9 +91,9 @@ export default function DocumentsGrid({ gradeFilter, search, onGrade }: { gradeF
       <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
         <span className="rounded-full bg-emerald-50 px-3 py-1 font-semibold text-emerald-deep">{complete} of {scope.length} students complete</span>
         <span className="rounded-full bg-red-50 px-3 py-1 font-semibold text-red-700">{scope.length - complete} missing a form</span>
-        <label className="flex items-center gap-2 text-gray-600"><input type="checkbox" checked={missingOnly} onChange={(e) => setMissingOnly(e.target.checked)} /> Only students with a form missing</label>
+        <label className="view-ok flex items-center gap-2 text-gray-600"><input type="checkbox" checked={missingOnly} onChange={(e) => setMissingOnly(e.target.checked)} /> Only students with a form missing</label>
         {paperTypes.length > 0 && (
-          <label className="flex items-center gap-2 text-gray-600" title="Birth certificate, immunization and the like: shown for reference, not counted as missing">
+          <label className="view-ok flex items-center gap-2 text-gray-600" title="Birth certificate, immunization and the like: shown for reference, not counted as missing">
             <input type="checkbox" checked={showPaper} onChange={(e) => setShowPaper(e.target.checked)} /> Show paper documents
           </label>
         )}
