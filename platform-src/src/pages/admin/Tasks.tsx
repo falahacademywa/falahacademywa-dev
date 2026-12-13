@@ -7,6 +7,7 @@ import { useAuth } from "../../lib/auth";
 import { todayStr } from "../../lib/dates";
 import { usDate } from "../../lib/format";
 import { useUrlFlag, useUrlState } from "../../lib/urlState";
+import { ChevronDown, ChevronRight, CornerDownRight } from "lucide-react";
 
 const ASSIGNEES = ["Muneeb (President)", "Muneeb (accountant)", "Muneeb (Principal)", "Claude", "Nuruddin (Treasurer)"];
 // Delegation (phase 31, President 2026-10-31): any admin or staff login can be given a task.
@@ -308,6 +309,48 @@ export default function Tasks() {
     </th>
   );
 
+  // Sub-tasks (President 2026-12-12: "show dependent tasks as sub tasks ... as low level as possible"):
+  // a task that waits on another task in the list is shown under it, indented, as many levels deep as
+  // the chain goes. A task that waits on several is placed under the first of them that is in the list
+  // (the Waits on column still names them all). When the task it waits on is filtered out or hidden
+  // (done), it stands at the top level. Siblings keep the chosen sort. ▾/▸ folds a branch (remembered
+  // on this device); "Sub-tasks under their task" off gives the plain list.
+  const [flat, setFlat] = useUrlFlag("flat");
+  const [folded, setFolded] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem("falah:tasks-folded") ?? "[]") as string[]); } catch { return new Set(); }
+  });
+  const toggleFold = (code: string) => setFolded((f) => {
+    const n = new Set(f);
+    if (n.has(code)) n.delete(code); else n.add(code);
+    try { localStorage.setItem("falah:tasks-folded", JSON.stringify([...n])); } catch { /* private mode */ }
+    return n;
+  });
+  const tree = useMemo(() => {
+    type Node = { r: Task; depth: number; kids: number; under: string[] };
+    if (flat) return visible.map((r): Node => ({ r, depth: 0, kids: 0, under: [] }));
+    const inList = new Set(visible.map((r) => r.code));
+    const parentOf = new Map<string, string>();
+    for (const r of visible) {
+      const p = (r.waits_on ?? []).find((c) => c !== r.code && inList.has(c));
+      if (p) parentOf.set(r.code, p);
+    }
+    const kids = new Map<string, Task[]>();
+    for (const r of visible) { const p = parentOf.get(r.code); if (p) { if (!kids.has(p)) kids.set(p, []); kids.get(p)!.push(r); } }
+    const out: Node[] = [];
+    const seen = new Set<string>();
+    const walk = (r: Task, depth: number, under: string[]) => {
+      if (seen.has(r.code)) return;                        // never twice, and never round in a circle
+      seen.add(r.code);
+      const k = kids.get(r.code) ?? [];
+      out.push({ r, depth, kids: k.length, under });
+      for (const c of k) walk(c, depth + 1, [...under, r.code]);
+    };
+    for (const r of visible) if (!parentOf.has(r.code)) walk(r, 0, []);
+    for (const r of visible) walk(r, 0, []);               // a circle (the database prevents them): at the top
+    return out;
+  }, [visible, flat]);
+  const treeShown = tree.filter((n) => !n.under.some((c) => folded.has(c)));
+
   const total = pool.length, shown = visible.length;
 
   return (
@@ -319,7 +362,11 @@ export default function Tasks() {
             ? "The tasks given to you and the ones you added. Open a task to change its status, close it or leave a comment."
             : <>The school's working to-do list{loaded ? ` · last updated ${loaded}` : ""}. Open a task to edit it, close it or comment. Changes made here reach the office records within the hour. Give a task to a staff login and only they (and admins) see it.</>}</p>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-2 text-sm text-gray-600" title="A task that waits on another task is shown under it, indented">
+            <input type="checkbox" checked={!flat} onChange={(e) => setFlat(!e.target.checked)} />
+            Sub-tasks under their task
+          </label>
           <label className="flex items-center gap-2 text-sm text-gray-600">
             <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />
             Show done
@@ -457,8 +504,9 @@ export default function Tasks() {
             </tr>
           </thead>
           <tbody>
-            {visible.map((r) => {
+            {treeShown.map(({ r, depth, kids }) => {
               const u = urgency(r);
+              const isFolded = folded.has(r.code);
               const isOpen = openCode === r.code;
               return (
                 <Fragment key={r.code}>
@@ -472,11 +520,24 @@ export default function Tasks() {
                     <td className="px-3 py-2" title={u.label}>{u.icon}</td>
                     <td className="px-3 py-2 text-xs">{r.category}</td>
                     <td className="px-3 py-2 leading-snug">
-                      <div className={isOpen ? "" : "line-clamp-3"}>{renderTask(r.task)}</div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[11px]">
-                        {!isOpen && r.task.length > 160 && <span className="text-royal">click for full text</span>}
-                        {r.repeat_every && <span className="text-gray-500" title="The next one is created when this one is closed">🔁 {repeatLabel(r.repeat_every)}</span>}
-                        {counts[r.code] ? <span className="text-gray-500">💬 {counts[r.code]}</span> : null}
+                      <div className="flex items-start gap-1" style={depth ? { paddingLeft: `${Math.min(depth, 10) * 1.25}rem` } : undefined}>
+                        {depth > 0 && <CornerDownRight className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" aria-label="Sub-task" />}
+                        {kids > 0 && (
+                          <button type="button" onClick={(e) => { e.stopPropagation(); toggleFold(r.code); }}
+                            title={isFolded ? "Show the tasks that wait on this one" : "Hide the tasks that wait on this one"}
+                            className="view-ok -my-0.5 shrink-0 rounded-md border border-sky-200 bg-sky-50 p-0.5 text-sky-700 hover:bg-sky-100">
+                            {isFolded ? <ChevronRight className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                          </button>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className={isOpen ? "" : "line-clamp-3"}>{renderTask(r.task)}</div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[11px]">
+                            {!isOpen && r.task.length > 160 && <span className="text-royal">click for full text</span>}
+                            {kids > 0 && <span className="font-semibold text-sky-700">{kids} sub-task{kids === 1 ? "" : "s"}{isFolded ? " (hidden)" : ""}</span>}
+                            {r.repeat_every && <span className="text-gray-500" title="The next one is created when this one is closed">🔁 {repeatLabel(r.repeat_every)}</span>}
+                            {counts[r.code] ? <span className="text-gray-500">💬 {counts[r.code]}</span> : null}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="px-3 py-2 text-xs">
@@ -521,7 +582,7 @@ export default function Tasks() {
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-[11px] text-gray-400">🔴 due within 7 days or overdue · 🟠 within 3 weeks · 🟡 within 6 weeks · 🟢 later · 🔵 waiting on someone else · ⚪ parked · ✅ done · 🔁 repeats · 🔗 waits on another task (crossed out once that one is done) · 💬 comments · Right-click a task (long-press on a phone) to make it wait on another task or remove a wait.</p>
+      <p className="mt-2 text-[11px] text-gray-400">🔴 due within 7 days or overdue · 🟠 within 3 weeks · 🟡 within 6 weeks · 🟢 later · 🔵 waiting on someone else · ⚪ parked · ✅ done · 🔁 repeats · 🔗 waits on another task (crossed out once that one is done) · ↳ a sub-task: it waits on the task above it · ▾/▸ show or hide sub-tasks · 💬 comments · Right-click a task (long-press on a phone) to make it wait on another task or remove a wait.</p>
       {menu && byCodeAll.get(menu.code) && (
         <TaskMenu t={byCodeAll.get(menu.code)!} rows={rows} x={menu.x} y={menu.y} isAdmin={isAdmin} canEdit={canEdit} myId={profile?.id ?? null}
           onOpen={(c) => { setMenu(null); openTask(c); }} onClose={() => setMenu(null)} onChanged={load} />
