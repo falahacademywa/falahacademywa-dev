@@ -1,8 +1,8 @@
 // Admin → Students & Classes → Behavior (phase 54, President 2026-12-06; simplified design).
 // Every behavior report from teachers and staff this school year. A teacher's report lands here first
 // with the time it was sent; the parents are told only when the Principal or an admin (Behavior
-// "edit") opens it, checks or changes the behavior, the words, the time and "What the school did",
-// and presses Send to parents. Reports waiting for that check are listed first. After sending, Edit
+// "edit") opens it, checks or changes the behavior, the words and "What the school did", and presses
+// Send to parents. The time is the moment the teacher pressed Send and cannot be changed (phase 59). Reports waiting for that check are listed first. After sending, Edit
 // still changes what the parents see (no new alert), and Delete hides it from everyone.
 // "⚑ Report behavior" records one from the office with the same form, then opens it for the check.
 // /admin/behavior?id=N opens report N (the link in the phone alert and e-mail).
@@ -28,11 +28,6 @@ const whenCell = (iso: string) => {
   const d = new Date(iso);
   const days = (Date.now() - d.getTime()) / 86400000;
   return days < 6 ? `${d.toLocaleDateString("en-US", { weekday: "short" })} ${timeShort(iso)}` : `${whenShort(iso)}, ${timeShort(iso)}`;
-};
-// <input type="datetime-local"> works in the browser's own clock (Pacific at school)
-const toLocalInput = (iso: string) => {
-  const d = new Date(iso), p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 const sameDay = (a: string, b: string) => new Date(a).toDateString() === new Date(b).toDateString();
 
@@ -152,18 +147,15 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
   const editing = canEdit && (waiting || editMode);
   const [kind, setKind] = useState<BehaviorKind>(row.kind);
   const [details, setDetails] = useState(row.details);
-  const [when, setWhen] = useState(toLocalInput(row.occurred_at));
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
 
   const actionText = action === "Something else" ? (other.trim() || "Something else") : action;
-  const whenChanged = when !== toLocalInput(row.occurred_at);
-  const changed = kind !== row.kind || details.trim() !== row.details || whenChanged;
+  const changed = kind !== row.kind || details.trim() !== row.details;
   const dirty = actionText !== (row.school_action ?? "") || (editing && changed);
   const args = () => ({
     p_id: row.id, p_kind: editing ? kind : null, p_details: editing ? details.trim() : null, p_action: actionText,
-    p_when: editing && whenChanged && when ? new Date(when).toISOString() : null,
   });
 
   async function save() {
@@ -231,11 +223,8 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
               <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">{waiting ? "What the parents will read" : "What the parents read"} <span className="font-semibold normal-case tracking-normal">(as sent; change them if needed)</span></p>
               <RichEditor value={details} onChange={setDetails} minHeight="5rem" />
             </div>
-            <div className="flex items-center gap-2">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400">When it happened</p>
-              <input type="datetime-local" value={when} max={toLocalInput(new Date().toISOString())} onChange={(e) => setWhen(e.target.value)}
-                className="rounded-lg border border-gray-300 px-2 py-1 text-sm" />
-            </div>
+            <p className="text-sm text-gray-700"><span className="text-[11px] font-bold uppercase tracking-wide text-gray-400">When it happened</span>{" "}
+              {whenShort(row.occurred_at)} at {timeShort(row.occurred_at)} <span className="text-xs text-gray-500">(the time the teacher sent it; it cannot be changed)</span></p>
             {!waiting && <p className="text-[11px] text-gray-500">Parents see the change in the app; no new alert is sent. The count is worked out again.</p>}
           </div>
         )}
@@ -287,7 +276,7 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
               {waiting ? "Save, don't send yet" : "Save"}</button>
             {!waiting && (!editMode
               ? <button onClick={() => setEditMode(true)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700">Edit</button>
-              : <button onClick={() => { setEditMode(false); setKind(row.kind); setDetails(row.details); setWhen(toLocalInput(row.occurred_at)); }} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700">Cancel edit</button>)}
+              : <button onClick={() => { setEditMode(false); setKind(row.kind); setDetails(row.details); }} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700">Cancel edit</button>)}
             {!confirmDel
               ? <button onClick={() => setConfirmDel(true)} className="ml-auto rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-red-700">Delete</button>
               : <span className="ml-auto flex items-center gap-2 text-sm"><span className="text-gray-600">Delete for everyone?</span>

@@ -103,8 +103,8 @@ export default function BehaviorForm({ child, onDone, office = false, onSaved }:
         {busy ? (office ? "Saving…" : "Sending…") : office ? "Next: check and send to parents" : "Send"}
       </button>
       <p className="mt-1.5 text-center text-[11px] text-gray-500">
-        {office ? "The time is recorded now. Nothing goes to the parents until you press Send to parents on the next screen."
-          : "Goes to the Principal now, with the time. Parents are told after the Principal checks it."}
+        {office ? "The time is recorded now and cannot be changed later. Nothing goes to the parents until you press Send to parents on the next screen."
+          : "Goes to the Principal now, with the time you press Send (parents see this time; it cannot be changed). Parents are told after the Principal checks it."}
       </p>
     </div>
   );
