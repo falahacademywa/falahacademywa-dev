@@ -93,7 +93,7 @@ export default function BehaviorForm({ child, onDone, office = false, onSaved }:
         </div>
       </div>
       <div className="mb-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
-        <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-gray-400">In a few words</p>
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-gray-400">In a few words <span className="font-semibold normal-case tracking-normal">(only the school sees these; the Principal writes what the parents read)</span></p>
         {/* phase 58: bold, italic, sizes and lists; no pictures (a photo could show another child) */}
         <RichEditor value={details} onChange={(v) => { setDetails(v); setErr(null); }} placeholder="What you saw and heard" minHeight="4.5rem" />
         <p className="mt-1 text-[11px] text-gray-500">The Principal checks it, then the parents read it. Facts only, no other child's name.</p>

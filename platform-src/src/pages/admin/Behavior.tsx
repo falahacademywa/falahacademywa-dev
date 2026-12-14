@@ -1,9 +1,10 @@
 // Admin → Students & Classes → Behavior (phase 54, President 2026-12-06; simplified design).
 // Every behavior report from teachers and staff this school year. A teacher's report lands here first
-// with the time it was sent; the parents are told only when the Principal or an admin (Behavior
-// "edit") opens it, checks or changes the behavior, the words and "What the school did", and presses
-// Send to parents. The time is the moment the teacher pressed Send and cannot be changed (phase 59). Reports waiting for that check are listed first. After sending, Edit
-// still changes what the parents see (no new alert), and Delete hides it from everyone.
+// with the time it was sent. The report opens read-only (phase 60, 2026-12-13); Edit opens a pop-up where
+// the Principal or the office (Behavior "edit") corrects the type, picks "What the school did" and writes
+// the comment for the parents (required), then presses Send to parents there. The teacher's words and the
+// time never change, and the parents never see the teacher's words: they read the comment only.
+// After sending, Edit still changes the comment and the rest (no new alert); Delete hides it from everyone.
 // "⚑ Report behavior" records one from the office with the same form, then opens it for the check.
 // /admin/behavior?id=N opens report N (the link in the phone alert and e-mail).
 import { useEffect, useMemo, useState } from "react";
@@ -20,6 +21,7 @@ interface Row {
   details: string; occurred_at: string; nth: number | null; policy_step: string | null; school_action: string | null;
   reporter_name: string | null; parents_linked: number; parents_told: number; parents_read: number; staff_told: number;
   approved_at: string | null; approver_name: string | null; created_at: string; updated_at: string;   // created_at = when it was sent
+  parent_note: string | null;   // the admin's comment: the only words the parents read (phase 60)
 }
 interface Kid { student_id: string; first_name: string; last_name: string; grade_name: string | null; photo: string | null }
 
@@ -29,6 +31,9 @@ const whenCell = (iso: string) => {
   const days = (Date.now() - d.getTime()) / 86400000;
   return days < 6 ? `${d.toLocaleDateString("en-US", { weekday: "short" })} ${timeShort(iso)}` : `${whenShort(iso)}, ${timeShort(iso)}`;
 };
+function Label({ children }: { children: React.ReactNode }) {
+  return <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">{children}</p>;
+}
 const sameDay = (a: string, b: string) => new Date(a).toDateString() === new Date(b).toDateString();
 
 export default function Behavior() {
@@ -64,7 +69,7 @@ export default function Behavior() {
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase();
     return rows.filter((r) => (!onlyWaiting || !r.approved_at) && (!kindF || r.kind === kindF) && (!monthF || monthKey(r.occurred_at) === monthF)
-      && (!t || `${r.first_name} ${r.last_name} ${toPlain(r.details)} ${r.reporter_name ?? ""}`.toLowerCase().includes(t)))
+      && (!t || `${r.first_name} ${r.last_name} ${toPlain(r.details)} ${toPlain(r.parent_note ?? "")} ${r.reporter_name ?? ""}`.toLowerCase().includes(t)))
       .sort((a, b) => Number(!!a.approved_at) - Number(!!b.approved_at));   // waiting first, then newest (the list comes newest first)
   }, [rows, q, kindF, monthF, onlyWaiting]);
   const open = rows.find((r) => r.id === openId) ?? null;
@@ -138,43 +143,15 @@ export default function Behavior() {
   );
 }
 
+// The report, read-only (President 2026-12-13: "show it in disabled form… option to edit… Send to Parents
+// will only come in through popup"). Edit opens EditPopup; Delete stays here.
 function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boolean; onClose: () => void; onChanged: () => void }) {
   const waiting = !row.approved_at;
-  const preset = row.school_action && ACTIONS.includes(row.school_action) ? row.school_action : row.school_action ? "Something else" : "";
-  const [action, setAction] = useState(preset);
-  const [other, setOther] = useState(preset === "Something else" && row.school_action !== "Something else" ? row.school_action ?? "" : "");
-  const [editMode, setEditMode] = useState(false);
-  const editing = canEdit && (waiting || editMode);
-  const [kind, setKind] = useState<BehaviorKind>(row.kind);
-  const [details, setDetails] = useState(row.details);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState(false);
 
-  const actionText = action === "Something else" ? (other.trim() || "Something else") : action;
-  const changed = kind !== row.kind || details.trim() !== row.details;
-  const dirty = actionText !== (row.school_action ?? "") || (editing && changed);
-  const args = () => ({
-    p_id: row.id, p_kind: editing ? kind : null, p_details: editing ? details.trim() : null, p_action: actionText,
-  });
-
-  async function save() {
-    if (editing && !toPlain(details)) return setMsg("Write a few words about what happened.");
-    setBusy(true); setMsg(null);
-    const { error } = await supabase.rpc("behavior_update", args());
-    setBusy(false);
-    if (error) return setMsg(error.message);
-    setEditMode(false); setMsg("Saved ✓"); onChanged();
-  }
-  async function send() {
-    if (!toPlain(details)) return setMsg("Write a few words about what happened.");
-    setBusy(true); setMsg(null);
-    const { data, error } = await supabase.rpc("behavior_approve", args());
-    setBusy(false);
-    if (error) return setMsg(error.message);
-    const n = (data as { parents_told: number })?.parents_told ?? 0;
-    setMsg(n ? `Sent to the parents ✓` : "Checked ✓ (no parent login to send to)"); onChanged();
-  }
   async function del() {
     setBusy(true);
     const { error } = await supabase.rpc("behavior_delete", { p_id: row.id });
@@ -189,94 +166,50 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
         <div className="flex items-center"><span className="text-sm text-gray-500">Behavior report</span>
           <button onClick={onClose} className="ml-auto text-2xl leading-none text-gray-400" aria-label="Close">×</button></div>
         <h2 className="mt-1 font-display text-xl font-semibold text-navy">{row.first_name} {row.last_name}</h2>
-        <p className="text-xs text-gray-500">{row.grade_name} · sent by {row.reporter_name} on {whenShort(row.created_at)} at {timeShort(row.created_at)}
-          {Math.abs(new Date(row.created_at).getTime() - new Date(row.occurred_at).getTime()) > 60000 &&
-            ` · happened ${sameDay(row.created_at, row.occurred_at) ? "at" : `on ${whenShort(row.occurred_at)} at`} ${timeShort(row.occurred_at)}`}</p>
+        <p className="text-xs text-gray-500">{row.grade_name} · sent by {row.reporter_name} on {whenShort(row.created_at)} at {timeShort(row.created_at)}</p>
 
-        {waiting && (
+        {waiting ? (
           <div className="mt-3 rounded-lg border-2 border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">
             {canEdit
-              ? <><b>Waiting for your check.</b> The parents have not been told. Change anything you need, then press <b>{row.parents_linked ? "Send to parents" : "Mark as checked"}</b>.</>
+              ? <><b>Waiting for your check.</b> The parents have not been told. Press <b>Edit</b> to write the comment for the parents and send it.</>
               : <><b>Waiting for the Principal's check.</b> The parents have not been told yet.</>}
           </div>
-        )}
-
-        {!editing ? (
-          <>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">{kindIcon(row.kind)} {kindLabel(row.kind)}</span>
-              {row.nth && <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-bold text-gray-600">{ordinal(row.nth)} this school year</span>}
-            </div>
-            <RichView text={row.details} images={false} className="mt-2 rounded-lg bg-silver px-3 py-2 text-sm" />
-          </>
         ) : (
-          <div className="mt-3 space-y-2">
-            <div className="grid grid-cols-4 gap-1.5">
-              {KINDS.map((k) => (
-                <button key={k.key} onClick={() => setKind(k.key)}
-                  className={`rounded-lg border-2 px-1 py-2 text-xs font-semibold text-navy ${kind === k.key ? "border-navy bg-[#eef2fb]" : "border-gray-200"}`}>
-                  <span className="block text-lg">{k.icon}</span>{k.label}</button>
-              ))}
-            </div>
-            {row.nth && kind === row.kind && <p className="text-xs text-gray-500">{ordinal(row.nth)} {kindLabel(row.kind).toLowerCase()} this school year</p>}
-            <div>
-              <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">{waiting ? "What the parents will read" : "What the parents read"} <span className="font-semibold normal-case tracking-normal">(as sent; change them if needed)</span></p>
-              <RichEditor value={details} onChange={setDetails} minHeight="5rem" />
-            </div>
-            <p className="text-sm text-gray-700"><span className="text-[11px] font-bold uppercase tracking-wide text-gray-400">When it happened</span>{" "}
-              {whenShort(row.occurred_at)} at {timeShort(row.occurred_at)} <span className="text-xs text-gray-500">(the time the teacher sent it; it cannot be changed)</span></p>
-            {!waiting && <p className="text-[11px] text-gray-500">Parents see the change in the app; no new alert is sent. The count is worked out again.</p>}
+          <div className="mt-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+            <b>Sent to the parents</b> {sameDay(row.approved_at!, row.created_at) ? `at ${timeShort(row.approved_at!)}` : `on ${whenShort(row.approved_at!)} at ${timeShort(row.approved_at!)}`} by {row.approver_name ?? "—"}.
           </div>
         )}
 
-        {row.policy_step && (
-          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-            <b>The policy says:</b> {row.policy_step}{editing && kind !== row.kind ? " (worked out again when you save)" : ""}
+        <div className="mt-4 space-y-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">{kindIcon(row.kind)} {kindLabel(row.kind)}</span>
+            {row.nth && <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-bold text-gray-600">{ordinal(row.nth)} this school year</span>}
           </div>
-        )}
-
-        <div className="mt-4">
-          <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">What the school did <span className="font-semibold normal-case tracking-normal">(parents see this)</span></p>
-          <select value={action} onChange={(e) => setAction(e.target.value)} disabled={!canEdit}
-            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-50">
-            <option value="">— not filled in yet —</option>
-            {ACTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
-          </select>
-          {action === "Something else" && (
-            <input value={other} onChange={(e) => setOther(e.target.value)} disabled={!canEdit} maxLength={300} placeholder="What the school did"
-              className="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+          <div><Label>When it happened</Label>
+            <p className="text-sm text-gray-800">{whenShort(row.occurred_at)} at {timeShort(row.occurred_at)}</p></div>
+          <div><Label>Teacher's words <span className="font-semibold normal-case tracking-normal">(only the school sees these)</span></Label>
+            <RichView text={row.details} images={false} className="rounded-lg bg-silver px-3 py-2 text-sm" /></div>
+          {row.policy_step && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><b>The policy says:</b> {row.policy_step}</div>
           )}
-        </div>
-
-        <div className="mt-4">
-          <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-gray-400">Told</p>
-          <p className="text-sm leading-relaxed text-gray-700">
-            {timeShort(row.created_at)} · {row.staff_told ? `Principal and office staff (${row.staff_told}): phone alert and e-mail` : "Principal and office staff: nobody else (the person who reported it is the only one with Behavior)"}<br />
-            {waiting
-              ? <span className="font-semibold text-amber-800">Parents: not told yet{row.parents_linked ? ` (${row.parents_linked} parent login${row.parents_linked > 1 ? "s" : ""} will get it)` : " · no parent login is linked to this child"}</span>
-              : <>{sameDay(row.approved_at!, row.created_at) ? timeShort(row.approved_at!) : `${whenShort(row.approved_at!)}, ${timeShort(row.approved_at!)}`} · Checked by {row.approver_name ?? "—"} · {row.parents_told
-                  ? `parents (${row.parents_told}): phone alert and e-mail${row.parents_read ? " · read ✓" : ""}` : "no parent login is linked"}</>}
-          </p>
+          <div><Label>What the school did</Label>
+            <p className="text-sm text-gray-800">{row.school_action ?? <span className="text-gray-400">— not filled in yet —</span>}</p></div>
+          <div><Label>Comment for the parents <span className="font-semibold normal-case tracking-normal">(the only words the parents read)</span></Label>
+            {row.parent_note ? <RichView text={row.parent_note} images={false} className="rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+              : <p className="text-sm text-gray-400">— not written yet —</p>}</div>
+          <div><Label>Told</Label>
+            <p className="text-sm leading-relaxed text-gray-700">
+              {timeShort(row.created_at)} · {row.staff_told ? `Principal and office staff (${row.staff_told}): phone alert and e-mail` : "Principal and office staff: nobody else (the person who reported it is the only one with Behavior)"}<br />
+              {waiting
+                ? <span className="font-semibold text-amber-800">Parents: not told yet{row.parents_linked ? ` (${row.parents_linked} parent login${row.parents_linked > 1 ? "s" : ""} will get it)` : " · no parent login is linked to this child"}</span>
+                : <>Parents: {row.parents_told ? `${row.parents_told}, phone alert and e-mail${row.parents_read ? " · read ✓" : ""}` : "no parent login is linked"}</>}
+            </p></div>
         </div>
 
         {msg && <div className={`mt-3 rounded-lg p-2 text-sm ${msg.includes("✓") ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>{msg}</div>}
-        {canEdit && waiting && (
-          <div className="mt-5 space-y-2">
-            <button onClick={send} disabled={busy} className="w-full rounded-xl bg-green-600 py-3 text-base font-semibold text-white disabled:opacity-50">
-              {busy ? "Sending…" : row.parents_linked ? `Send to parents (${row.parents_linked})` : "Mark as checked (no parent login)"}
-            </button>
-            <p className="text-center text-[11px] text-gray-500">{row.parents_linked
-              ? "They get a phone alert and an e-mail, signed by you as Principal, and see it in Progress → Behavior."
-              : "No parent login is linked to this child, so the portal cannot tell the family. Tell them yourself; this only marks the report as checked."}</p>
-          </div>
-        )}
         {canEdit && (
-          <div className="mt-4 flex items-center gap-2">
-            <button onClick={save} disabled={busy || !dirty} className="rounded-lg border border-navy px-4 py-2 text-sm font-semibold text-navy disabled:opacity-40">
-              {waiting ? "Save, don't send yet" : "Save"}</button>
-            {!waiting && (!editMode
-              ? <button onClick={() => setEditMode(true)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700">Edit</button>
-              : <button onClick={() => { setEditMode(false); setKind(row.kind); setDetails(row.details); }} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700">Cancel edit</button>)}
+          <div className="mt-5 flex items-center gap-2">
+            <button onClick={() => { setMsg(null); setEditing(true); }} className="rounded-lg bg-navy px-5 py-2 text-sm font-semibold text-white">Edit</button>
             {!confirmDel
               ? <button onClick={() => setConfirmDel(true)} className="ml-auto rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-red-700">Delete</button>
               : <span className="ml-auto flex items-center gap-2 text-sm"><span className="text-gray-600">Delete for everyone?</span>
@@ -285,6 +218,110 @@ function Drawer({ row, canEdit, onClose, onChanged }: { row: Row; canEdit: boole
           </div>
         )}
         {canEdit && confirmDel && <p className="mt-2 text-xs text-gray-500">{waiting ? "The parents were never told; it is removed for everyone." : "The parents no longer see it."} Later reports of the same kind are counted again.</p>}
+      </div>
+      {editing && <EditPopup row={row} onClose={() => setEditing(false)} onDone={(m) => { setEditing(false); setMsg(m); onChanged(); }} />}
+    </div>
+  );
+}
+
+// Edit: the teacher's words and the time are locked; the type can be corrected; "What the school did" and
+// the comment for the parents (required to send) are written here, and Send to parents lives only here.
+function EditPopup({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: (msg: string) => void }) {
+  const waiting = !row.approved_at;
+  const preset = row.school_action && ACTIONS.includes(row.school_action) ? row.school_action : row.school_action ? "Something else" : "";
+  const [action, setAction] = useState(preset);
+  const [other, setOther] = useState(preset === "Something else" && row.school_action !== "Something else" ? row.school_action ?? "" : "");
+  const [kind, setKind] = useState<BehaviorKind>(row.kind);
+  const [note, setNote] = useState(row.parent_note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const actionText = action === "Something else" ? (other.trim() || "Something else") : action;
+  const noteOk = !!toPlain(note);
+  const dirty = kind !== row.kind || actionText !== (row.school_action ?? "") || note.trim() !== (row.parent_note ?? "");
+  const args = () => ({ p_id: row.id, p_kind: kind !== row.kind ? kind : null, p_action: actionText, p_note: note.trim() });
+
+  async function save() {
+    if (!waiting && !noteOk) return setMsg("The parents already have this report, so the comment for the parents cannot be empty.");
+    setBusy(true); setMsg(null);
+    const { error } = await supabase.rpc("behavior_update", args());
+    setBusy(false);
+    if (error) return setMsg(error.message);
+    onDone(waiting ? "Saved ✓ (not sent to the parents yet)" : "Saved ✓ The parents see the change; no new alert was sent.");
+  }
+  async function send() {
+    if (!noteOk) return setMsg("Write a comment for the parents first.");
+    setBusy(true); setMsg(null);
+    const { data, error } = await supabase.rpc("behavior_approve", args());
+    setBusy(false);
+    if (error) return setMsg(error.message);
+    const n = (data as { parents_told: number })?.parents_told ?? 0;
+    onDone(n ? "Sent to the parents ✓" : "Checked ✓ (no parent login to send to)");
+  }
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/40 p-4" onClick={onClose}>
+      <div className="my-6 w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center"><h3 className="font-display text-lg font-semibold text-navy">Edit · {row.first_name} {row.last_name}</h3>
+          <button onClick={onClose} className="ml-auto text-2xl leading-none text-gray-400" aria-label="Close">×</button></div>
+
+        <div className="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400">🔒 From the teacher · cannot be changed · parents don't see the words</p>
+          <p className="mt-1">{whenShort(row.occurred_at)} at {timeShort(row.occurred_at)} · {row.reporter_name}</p>
+          <RichView text={row.details} images={false} className="mt-1 text-gray-700" />
+        </div>
+
+        <div className="mt-4"><Label>Behavior</Label>
+          <div className="grid grid-cols-4 gap-1.5">
+            {KINDS.map((k) => (
+              <button key={k.key} onClick={() => setKind(k.key)}
+                className={`rounded-lg border-2 px-1 py-2 text-xs font-semibold text-navy ${kind === k.key ? "border-navy bg-[#eef2fb]" : "border-gray-200"}`}>
+                <span className="block text-lg">{k.icon}</span>{k.label}</button>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-gray-500">{kind === row.kind
+            ? (row.nth ? `${ordinal(row.nth)} ${kindLabel(row.kind).toLowerCase()} this school year${row.policy_step ? ` · the policy says: ${row.policy_step}` : ""}` : "Not counted")
+            : "Changed: the count and the policy step are worked out again when you save."}</p>
+        </div>
+
+        <div className="mt-4"><Label>What the school did</Label>
+          <select value={action} onChange={(e) => setAction(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+            <option value="">— not filled in yet —</option>
+            {ACTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+          {action === "Something else" && (
+            <input value={other} onChange={(e) => setOther(e.target.value)} maxLength={300} placeholder="What the school did"
+              className="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+          )}
+        </div>
+
+        <div className="mt-4"><Label>Comment for the parents <span className="text-red-600">*</span> <span className="font-semibold normal-case tracking-normal">(the only words the parents read)</span></Label>
+          <RichEditor value={note} onChange={(v) => { setNote(v); setMsg(null); }} placeholder="What happened and what the school did, in words for the family" minHeight="5rem" />
+        </div>
+
+        {msg && <div className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{msg}</div>}
+        {waiting ? (
+          <div className="mt-5 space-y-2">
+            <button onClick={send} disabled={busy || !noteOk} className="w-full rounded-xl bg-green-600 py-3 text-base font-semibold text-white disabled:opacity-40">
+              {busy ? "Sending…" : row.parents_linked ? `Send to parents (${row.parents_linked})` : "Mark as checked (no parent login)"}
+            </button>
+            <p className="text-center text-[11px] text-gray-500">{!noteOk ? "Write the comment for the parents to send it."
+              : row.parents_linked ? "They get a phone alert and an e-mail, signed by you as Principal, and see it in Progress → Behavior."
+              : "No parent login is linked to this child, so the portal cannot tell the family. Tell them yourself; this only marks the report as checked."}</p>
+            <div className="flex gap-2 pt-1">
+              <button onClick={save} disabled={busy || !dirty} className="rounded-lg border border-navy px-4 py-2 text-sm font-semibold text-navy disabled:opacity-40">Save, don't send yet</button>
+              <button onClick={onClose} className="ml-auto rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700">Cancel</button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-5">
+            <div className="flex gap-2">
+              <button onClick={save} disabled={busy || !dirty} className="rounded-lg bg-navy px-5 py-2 text-sm font-semibold text-white disabled:opacity-40">{busy ? "Saving…" : "Save"}</button>
+              <button onClick={onClose} className="ml-auto rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700">Cancel</button>
+            </div>
+            <p className="mt-2 text-[11px] text-gray-500">Already sent: the parents see the change in the app; no new alert is sent.</p>
+          </div>
+        )}
       </div>
     </div>
   );

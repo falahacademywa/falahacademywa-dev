@@ -18,8 +18,9 @@ function seenUpdatesAt(): string {
   catch { return new Date(Date.now() - 7 * 86400000).toISOString(); }
 }
 
-async function count(table: string, filter: (q: any) => any): Promise<number> {
-  const { count: c, error } = await filter(supabase.from(table).select("*", { count: "exact", head: true }));
+// cols: a table whose logins may not read every column (behavior_reports since phase 60) counts by "id"
+async function count(table: string, filter: (q: any) => any, cols = "*"): Promise<number> {
+  const { count: c, error } = await filter(supabase.from(table).select(cols, { count: "exact", head: true }));
   return error ? 0 : c ?? 0;
 }
 
@@ -93,7 +94,7 @@ export async function loadMenuCounts(can: (module: string) => boolean): Promise<
 
   // behavior reports waiting for the Principal's check before the parents are told (phase 54)
   if (can("behavior"))
-    jobs.push(count("behavior_reports", (q) => q.is("approved_at", null).is("deleted_at", null)).then((n) => { out["/admin/behavior"] = [n]; }).catch(() => {}));
+    jobs.push(count("behavior_reports", (q) => q.is("approved_at", null).is("deleted_at", null), "id").then((n) => { out["/admin/behavior"] = [n]; }).catch(() => {}));
 
   if (can("academics"))
     jobs.push(count("class_updates", (q) => q.gt("created_at", seenUpdatesAt())).then((n) => { out["/admin/updates"] = [n]; }));
