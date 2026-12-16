@@ -43,18 +43,23 @@ self.addEventListener("push", (e) => {
 });
 
 /* A tap opens the portal on the page the alert is about: the open window if there is one,
-   otherwise a new one. */
+   otherwise a new one. Phase 61: the tap also clears that notification from the bell; the
+   portal does it (it holds the sign-in), told by the message or by "nd=<id>" on the address. */
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const path = (e.notification.data && e.notification.data.path) || "";
+  const tag = e.notification.tag || "";
+  const id = /^n\d+$/.test(tag) ? Number(tag.slice(1)) : 0;
   const scope = self.registration.scope;
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
     for (const c of list) {
       if (c.url.indexOf(scope) === 0 && "focus" in c) {
-        c.postMessage({ type: "open", path: path });
+        c.postMessage({ type: "open", path: path, id: id });
         return c.focus();
       }
     }
-    return self.clients.openWindow(scope + (path ? "#" + path : ""));
+    let to = path;
+    if (id) to = (to || "/") + (to.indexOf("?") >= 0 ? "&" : "?") + "nd=" + id;
+    return self.clients.openWindow(scope + (to ? "#" + to : ""));
   }));
 });

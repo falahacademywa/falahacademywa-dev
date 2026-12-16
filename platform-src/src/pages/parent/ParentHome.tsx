@@ -11,7 +11,7 @@ import { StudentFormDialog, formStatus, missingForms, FORM_TITLE, FORM_DOC_TYPE,
 import type { FormKind, MedicalRow, ConsentRow } from "../../components/StudentForms";
 import MeetingCard from "../../components/MeetingCard";
 import ParentFeed, { type FeedItem, type FeedJump } from "../../components/ParentFeed";
-import { useLiveNotifications, prependUnique } from "../../lib/liveNotifications";
+import { useLiveNotifications, prependUnique, dismissNotifications, withGone, useNotificationsGone } from "../../lib/liveNotifications";
 import SecureImg, { SecureLink } from "../../components/SecureImg";
 import ProgressCard from "../../components/ProgressCard";
 import BehaviorCard from "../../components/BehaviorCard";
@@ -32,7 +32,7 @@ interface Child {
 interface AttRow { date: string; status: "present" | "late" | "absent" }
 interface FeePayment { payment_date: string; amount: number; payment_method: string; period_month: string | null; receipt_no: string | null; receipt_path: string | null; receipt_kind: string | null }
 interface FeePlan { id: string; total_amount: number; billing_frequency: string; start_date: string | null; payments: FeePayment[] }
-interface Notif { id: number; title: string; message: string; priority: string; is_read: boolean; created_at: string; link_path: string | null }
+interface Notif { id: number; title: string; message: string; priority: string; is_read: boolean; created_at: string; link_path: string | null; dismissed_at: string | null }
 
 // Payment channels shown in the "How to pay" dialog. Bank account details are
 // deliberately NOT here — this bundle is publicly readable; the office shares
@@ -226,9 +226,9 @@ export default function ParentHome() {
       setEvents(evs ?? []);
       setAnns((as as unknown as Ann[]) ?? []);
       const { data: n } = await supabase.from("notifications")
-        .select("id, title, message, priority, is_read, created_at, link_path")
+        .select("id, title, message, priority, is_read, created_at, link_path, dismissed_at")
         .order("created_at", { ascending: false }).limit(60);
-      setNotifs((n as Notif[]) ?? []);
+      setNotifs(withGone((n as Notif[]) ?? []));
       track("open_portal");
     })();
   }, []);
@@ -259,6 +259,8 @@ export default function ParentHome() {
   // notices open Fees; anything else opens Home, where the Feed lists announcements and notices.
   function openNotif(n: Notif) {
     setBellOpen(false);
+    // phase 61 (President 2026-12-16): opened = dealt with, so it leaves the bell (the Feed keeps it)
+    if (!n.dismissed_at) dismissNotifications([n.id]);
     const rno = receiptNo(n.title);
     if (rno) {
       const r = receiptOf[rno];
@@ -645,6 +647,9 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
 
   // phase 46: live — a new notice reaches the bell and the feed without reloading
   useLiveNotifications<Notif>(configMissing ? undefined : session?.user.id, (n) => setNotifs((prev) => prependUnique(prev, n, 60)));
+  // phase 61: cleared here or by tapping the phone alert -> out of the bell (still in the Feed)
+  useNotificationsGone((ids) => setNotifs((prev) => prev.map((n) => (ids.includes(n.id) && !n.dismissed_at ? { ...n, is_read: true, dismissed_at: new Date().toISOString() } : n))));
+  const bellList = notifs.filter((n) => !n.dismissed_at);
 
   async function markAllRead() {
     const unread = notifs.filter((n) => !n.is_read).map((n) => n.id);
@@ -852,8 +857,9 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
               {bellOpen && <div className="fixed inset-0 z-10" onClick={() => setBellOpen(false)} aria-hidden="true" />}
               {bellOpen && (
                 // on a phone the panel spans the screen under the header (anchored to the bell it ran off the left edge)
-                <div className="fixed inset-x-3 top-16 z-20 max-h-[70vh] overflow-y-auto rounded-xl bg-white p-2 text-gray-800 shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:max-h-96 sm:w-80">
-                  {notifs.map((n) => (
+                <div className="fixed inset-x-3 top-16 z-30 max-h-[70vh] overflow-y-auto rounded-xl bg-white p-2 text-gray-800 shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:max-h-96 sm:w-80">
+                  {bellList.length > 0 && <p className="px-2.5 pb-1 pt-1 text-[11px] text-gray-400">Tap a notification to open it. It then leaves this list.</p>}
+                  {bellList.map((n) => (
                     <button key={n.id} type="button" onClick={() => openNotif(n)}
                       className="block w-full rounded-lg border-b p-2.5 text-left text-sm last:border-0 hover:bg-silver/60">
                       <div className="flex items-center gap-1.5 font-semibold text-navy">
@@ -866,7 +872,7 @@ td{padding:6px 8px;border-bottom:1px solid #e3e6ee;vertical-align:top}td.r,th.r{
                       </p>
                     </button>
                   ))}
-                  {!notifs.length && <p className="p-3 text-sm text-gray-400">No notifications.</p>}
+                  {!bellList.length && <p className="p-3 text-sm text-gray-400">No new notifications. Past ones are in your Feed on Home.</p>}
                   <PushStatusRow className="border-t px-2.5 pb-1 pt-2" />
                 </div>
               )}

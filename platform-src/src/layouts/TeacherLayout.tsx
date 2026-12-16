@@ -1,7 +1,7 @@
 // Teacher app shell (phase 26): phone-width column, top bar, bottom tabs.
 import { useEffect, useState } from "react";
 import NotifyPrompt from "../components/NotifyPrompt";
-import { useLiveNotifications } from "../lib/liveNotifications";
+import { useLiveNotifications, dismissNotifications, useNotificationsGone } from "../lib/liveNotifications";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { supabase } from "../lib/supabase";
@@ -23,15 +23,19 @@ export default function TeacherLayout() {
   // unread notices for this teacher (e.g. the Wednesday Red Comet reminder, phase 28)
   const [notes, setNotes] = useState<Note[]>([]);
   useEffect(() => {
-    supabase.from("notifications").select("id, title, message, link_path").eq("is_read", false)
+    if (!profile?.id) return;
+    // own notices only (an admin login can read everyone's), not yet read or cleared
+    supabase.from("notifications").select("id, title, message, link_path")
+      .eq("recipient_id", profile.id).eq("is_read", false).is("dismissed_at", null)
       .order("created_at", { ascending: false }).limit(3)
       .then(({ data }) => setNotes((data as Note[]) ?? []));
-  }, []);
+  }, [profile?.id]);
   // phase 46: live — new notices show up without reloading
   useLiveNotifications<Note>(profile?.id, (n) => setNotes((xs) => xs.some((x) => x.id === n.id) ? xs : [n, ...xs].slice(0, 3)));
-  async function dismiss(n: Note, go: boolean) {
-    setNotes((xs) => xs.filter((x) => x.id !== n.id));
-    await supabase.from("notifications").update({ is_read: true }).eq("id", n.id);
+  // phase 61: Open and Got it both clear the notice (also from the admin bell and the phone)
+  useNotificationsGone((ids) => setNotes((xs) => xs.filter((x) => !ids.includes(x.id))));
+  function dismiss(n: Note, go: boolean) {
+    dismissNotifications([n.id]);
     if (go && n.link_path) nav(n.link_path);
   }
   return (

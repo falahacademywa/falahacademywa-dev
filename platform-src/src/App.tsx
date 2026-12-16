@@ -2,7 +2,8 @@ import { HashRouter, Routes, Route, Navigate, useLocation, useNavigate } from "r
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
-import { AuthProvider, RequireRole, RequireAuth } from "./lib/auth";
+import { AuthProvider, RequireRole, RequireAuth, useAuth } from "./lib/auth";
+import { dismissNotifications } from "./lib/liveNotifications";
 import Login from "./pages/Login";
 import ChangePassword from "./pages/ChangePassword";
 import AdminLayout from "./layouts/AdminLayout";
@@ -56,15 +57,37 @@ function PageGuard({ children }: { children: ReactNode }) {
   return <ErrorBoundary resetKey={loc.pathname}>{children}</ErrorBoundary>;
 }
 
+// Phase 61: a tapped phone alert that opened the portal carries "nd=<id>" on its address. Read it
+// once, before any redirect drops it, and take it off the address; it is cleared after sign-in.
+let pendingDismiss: number | null = (() => {
+  const h = window.location.hash, i = h.indexOf("?");
+  if (i < 0) return null;
+  const q = new URLSearchParams(h.slice(i + 1));
+  const id = Number(q.get("nd"));
+  if (!id) return null;
+  q.delete("nd");
+  const rest = q.toString();
+  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + h.slice(0, i) + (rest ? "?" + rest : ""));
+  return id;
+})();
+
 // A phone notification was tapped while the portal is open: the service worker passes on the page
 // it is about (phase 48). When the portal is closed the worker opens that page itself.
+// Phase 61 (President 2026-12-16): either way the tapped notification leaves the bell.
 function PushNavigator() {
   const nav = useNavigate();
+  const { session } = useAuth();
+  const signedIn = !!session;
+  useEffect(() => {
+    if (signedIn && pendingDismiss) { dismissNotifications([pendingDismiss]); pendingDismiss = null; }
+  }, [signedIn]);
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     const onMsg = (e: MessageEvent) => {
-      const d = e.data as { type?: string; path?: string } | null;
-      if (d?.type === "open" && d.path && d.path.startsWith("/")) nav(d.path);
+      const d = e.data as { type?: string; path?: string; id?: number } | null;
+      if (d?.type !== "open") return;
+      if (d.id) dismissNotifications([d.id]);
+      if (d.path && d.path.startsWith("/")) nav(d.path);
     };
     navigator.serviceWorker.addEventListener("message", onMsg);
     return () => navigator.serviceWorker.removeEventListener("message", onMsg);

@@ -11,7 +11,7 @@ import { useAuth } from "../lib/auth";
 import { supabase, configMissing } from "../lib/supabase";
 import { moduleForPath } from "../lib/permissions";
 import { loadMenuCounts, markClassUpdatesSeen, type MenuCounts } from "../lib/menuCounts";
-import { useLiveNotifications, prependUnique } from "../lib/liveNotifications";
+import { useLiveNotifications, prependUnique, dismissNotifications, withGone, useNotificationsGone } from "../lib/liveNotifications";
 
 // Admin menu (President 2026-11-10): grouped, with icons, in three stages — full, icons only,
 // hidden (☰ brings it back). module = the staff permission that unlocks the entry (phase 19);
@@ -95,7 +95,7 @@ function MenuBadge({ values, to, active }: { values?: number[]; to?: string; act
   );
 }
 
-interface Notif { id: number; title: string; message: string; priority: string; is_read: boolean; link_path: string | null; created_at: string }
+interface Notif { id: number; title: string; message: string; priority: string; is_read: boolean; link_path: string | null; created_at: string; dismissed_at: string | null }
 
 export default function AdminLayout() {
   const { profile, signOut, can, isTeacher } = useAuth();
@@ -159,10 +159,10 @@ export default function AdminLayout() {
   useEffect(() => {
     if (configMissing || !profile) return;
     const loadBell = () => supabase.from("notifications")
-      .select("id, title, message, priority, is_read, link_path, created_at")
-      .eq("recipient_id", profile.id)
+      .select("id, title, message, priority, is_read, link_path, created_at, dismissed_at")
+      .eq("recipient_id", profile.id).is("dismissed_at", null)          // phase 61: cleared ones are gone
       .order("created_at", { ascending: false }).limit(30)
-      .then(({ data }) => setNotifs((data as Notif[]) ?? []));
+      .then(({ data }) => setNotifs(withGone((data as Notif[]) ?? [])));
     loadBell();
     // a page that changes what is waiting (Behavior: Send to parents, Delete) asks for fresh counts:
     // the menu badges and the bell (the server clears the "To check" alerts for every admin)
@@ -176,7 +176,10 @@ export default function AdminLayout() {
     loadMenuCounts((m) => can(m)).then(setCounts);
   });
 
-  const unread = notifs.filter((n) => !n.is_read).length;
+  // phase 61: one cleared elsewhere on this device (the phone alert, the teacher banner) leaves the bell too
+  useNotificationsGone((ids) => setNotifs((prev) => prev.filter((n) => !ids.includes(n.id))));
+  const bellList = notifs.filter((n) => !n.dismissed_at);
+  const unread = bellList.filter((n) => !n.is_read).length;
 
   // On a computer the panel opens right beside the bell (President 2026-11-23: it opened at the far
   // right of the screen while the bell is in the left menu); on a phone it stays under the top bar.
@@ -330,10 +333,14 @@ export default function AdminLayout() {
               <span className="text-sm font-bold text-navy">Notifications</span>
               <button onClick={() => setBellOpen(false)} className="text-gray-400 hover:text-navy">✕</button>
             </div>
-            {notifs.map((n) => (
-              <div key={n.id}
-                onClick={() => { if (n.link_path) { setBellOpen(false); nav2(n.link_path); } }}
-                className={`border-b p-2.5 text-sm last:border-0 ${n.link_path ? "cursor-pointer hover:bg-silver/60" : ""}`}>
+            {bellList.length > 0 && <p className="px-2 pb-1 text-[11px] text-gray-400">Click a notification to open it. It then leaves this list.</p>}
+            {bellList.map((n) => (
+              // phase 61 (President 2026-12-16): clicking clears it, with or without a page to open
+              <div key={n.id} role="button" tabIndex={0}
+                onClick={() => { dismissNotifications([n.id]); if (n.link_path) { setBellOpen(false); nav2(n.link_path); } }}
+                onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.click(); }}
+                title={n.link_path ? "Open and clear" : "Clear"}
+                className="cursor-pointer border-b p-2.5 text-sm last:border-0 hover:bg-silver/60">
                 <div className="flex items-center gap-1.5 font-semibold text-navy">
                   {n.priority === "action" ? "🔴" : n.priority === "important" ? "🟡" : "🔵"} {n.title}
                 </div>
@@ -341,7 +348,7 @@ export default function AdminLayout() {
                 <p className="mt-0.5 text-[10px] text-gray-400">{new Date(n.created_at).toLocaleString()}</p>
               </div>
             ))}
-            {!notifs.length && <p className="p-3 text-sm text-gray-400">No notifications.</p>}
+            {!bellList.length && <p className="p-3 text-sm text-gray-400">No notifications.</p>}
             <PushStatusRow className="border-t px-2.5 pb-1 pt-2" />
           </div>
         </>
